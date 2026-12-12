@@ -123,3 +123,13 @@ it("uses the default request and session limits when their values are blank", ()
   expect(live).toBeDefined();
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it("preserves both reservations when the old ledger lacks a trailing newline", () => {
+  transport();
+  const previous = JSON.stringify({ sessionId, credits: 52 });
+  const file = ledger(previous);
+  vi.stubEnv("ORIANE_CREDIT_CEILING", "100");
+  reserveCredits(48);
+  expect(readFileSync(file, "utf8")).toBe(previous + "\n" + JSON.stringify({ sessionId: "", credits: 48 }) + "\n");
+  expect(() => reserveCredits(1)).toThrow("lifetime credit ceiling");
+});
