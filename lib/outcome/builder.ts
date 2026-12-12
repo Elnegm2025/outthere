@@ -63,10 +63,11 @@ function getSectionBlueprints(project: Project): SectionBlueprint[] {
   switch (type) {
     case "itinerary": {
       const rawDays = project.intent.constraints.durationDays ?? project.preferences.durationDays;
-      const days =
+      const requestedDays =
         typeof rawDays === "number" && Number.isFinite(rawDays)
-          ? Math.max(1, Math.min(7, Math.round(rawDays)))
+          ? Math.max(1, Math.min(30, Math.round(rawDays)))
           : 3;
+      const individualDays = Math.min(14, requestedDays);
 
       const dayThemes = [
         { suffix: "Arrival, Neighborhoods & Stays", tags: ["stay", "hotel", "villa", "area", "neighborhood", "ubud", "canggu"] },
@@ -79,12 +80,19 @@ function getSectionBlueprints(project: Project): SectionBlueprint[] {
       ];
 
       const sections: SectionBlueprint[] = [];
-      for (let i = 0; i < days; i++) {
+      for (let i = 0; i < individualDays; i++) {
         const theme = dayThemes[i % dayThemes.length];
         sections.push({
           id: `day-${i + 1}`,
           title: `Day ${i + 1} — ${theme.suffix}`,
           matchTags: theme.tags,
+        });
+      }
+      if (requestedDays > individualDays) {
+        sections.push({
+          id: `days-${individualDays + 1}-${requestedDays}`,
+          title: `Days ${individualDays + 1}–${requestedDays} — Extended Exploration`,
+          matchTags: ["day", "trip", "hidden", "local", "experience"],
         });
       }
       sections.push({

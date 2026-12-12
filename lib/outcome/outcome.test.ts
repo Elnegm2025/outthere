@@ -7,6 +7,8 @@ import { buildOutcome } from "./builder";
 import { exportOutcomeJson, exportOutcomeMarkdown } from "./export";
 import {
   addOutcomeItem,
+  addOutcomeSection,
+  addOutcomeTask,
   moveOutcomeItem,
   refineOutcome,
   removeOutcomeItem,
@@ -14,6 +16,7 @@ import {
   replaceOutcomeItem,
   requestItemAlternatives,
   toggleOutcomeTask,
+  updateOutcomeItem,
 } from "./operations";
 
 function makeSampleDiscovery(ids: string[], tagSets: string[][]): DiscoveryResult {
@@ -193,5 +196,76 @@ describe("outcome builder, operations, and export", () => {
     expect(json.schemaVersion).toBe(1);
     expect(json.sources.length).toBeGreaterThan(0);
     expect(json.sources[0].provenance.provider).toBe("oriane");
+  });
+
+  it("preserves user-added sections, user-edited items, custom tasks, and supportingContentIds on refineOutcome", () => {
+    const { intent } = interpretIntentSync({ rawIntent: "I want to redesign my apartment in Japandi style" });
+    const discovery = makeSampleDiscovery(["j1", "j2"], [["japandi", "wood"], ["lighting", "lamp"]]);
+    const baseProject: Project = { ...createProjectFromIntent(intent), discovery };
+    const ranking = rankContent({ intent, preferences: {} }, discovery);
+    let outcome = buildOutcome(baseProject, ranking);
+
+    const firstSectionId = outcome.sections[0].id;
+    const generatedItem = outcome.sections.flatMap((s) => s.items)[0];
+    const generatedSectionId = outcome.sections.find((s) => s.items.some((i) => i.id === generatedItem.id))!.id;
+
+    // 1. Hand-edit a generated item
+    outcome = updateOutcomeItem(outcome, generatedSectionId, generatedItem.id, {
+      title: "My custom edited wood palette",
+    });
+    // 2. Add a custom item with supportingContentIds
+    outcome = addOutcomeItem(outcome, firstSectionId, {
+      id: "user-item-1",
+      title: "Linen floor-to-ceiling curtains",
+      supportingContentIds: ["j1"],
+      tasks: [{ id: "user-task-1", title: "Order fabric swatches", completed: true, supportingContentIds: ["j1"] }],
+    });
+    // 3. Add a custom task to another item (or same)
+    outcome = addOutcomeTask(outcome, firstSectionId, "user-item-1", {
+      id: "user-task-2",
+      title: "Measure ceiling track",
+      completed: false,
+      supportingContentIds: ["j1"],
+    });
+    // 4. Add a custom section
+    outcome = addOutcomeSection(outcome, {
+      id: "user-section-shopping",
+      title: "Local Shopping List",
+      supportingContentIds: ["j2"],
+      items: [
+        {
+          id: "user-shop-1",
+          title: "Noguchi-style paper lantern",
+          supportingContentIds: ["j2"],
+          tasks: [],
+        },
+      ],
+    });
+
+    const refined = refineOutcome({ ...baseProject, outcome }, ranking, "warmer wood tones");
+    expect(refined.outcome).not.toBeNull();
+
+    const allItems = refined.outcome!.sections.flatMap((s) => s.items);
+    expect(allItems.find((i) => i.id === generatedItem.id)?.title).toBe("My custom edited wood palette");
+
+    const preservedUserItem = allItems.find((i) => i.id === "user-item-1");
+    expect(preservedUserItem).toBeDefined();
+    expect(preservedUserItem?.supportingContentIds).toEqual(["j1"]);
+    expect(preservedUserItem?.tasks.map((t) => t.id)).toEqual(["user-task-1", "user-task-2"]);
+
+    const preservedSection = refined.outcome!.sections.find((s) => s.id === "user-section-shopping");
+    expect(preservedSection).toBeDefined();
+    expect(preservedSection?.supportingContentIds).toEqual(["j2"]);
+    expect(preservedSection?.items[0].title).toBe("Noguchi-style paper lantern");
+  });
+
+  it("creates sections covering trips longer than 7 days (e.g. 10-day itinerary)", () => {
+    const { intent } = interpretIntentSync({ rawIntent: "I want 10 days in Bali focused on food and nature" });
+    const project = createProjectFromIntent(intent);
+    const outcome = buildOutcome(project, []);
+
+    expect(outcome.type).toBe("itinerary");
+    expect(outcome.sections.some((s) => s.id === "day-10")).toBe(true);
+    expect(outcome.sections.some((s) => s.id === "practical-notes")).toBe(true);
   });
 });

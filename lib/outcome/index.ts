@@ -10,8 +10,10 @@ export {
   addOutcomeTask,
   addOutcomeSection,
   removeOutcomeSection,
+  mergeOutcomePreservingEdits,
   requestItemAlternatives,
   refineOutcome,
+  type OutcomeOrigin,
 } from "./operations";
 export {
   exportOutcomeMarkdown,

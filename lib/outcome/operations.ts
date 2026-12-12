@@ -12,6 +12,46 @@ import { slugify } from "../intent/domains";
 import { applyReaction } from "../ranking/reactions";
 import { buildOutcome } from "./builder";
 
+export type OutcomeOrigin = "generated" | "user";
+
+type WithOrigin<T> = T & { origin?: OutcomeOrigin };
+
+function isUserTask(task: OutcomeTask): boolean {
+  const origin = (task as WithOrigin<OutcomeTask>).origin;
+  if (origin === "user") return true;
+  if (origin === "generated") return false;
+  return !task.id.startsWith("task-unit-");
+}
+
+function isUserItem(item: OutcomeItem): boolean {
+  const origin = (item as WithOrigin<OutcomeItem>).origin;
+  if (origin === "user") return true;
+  if (origin === "generated") return false;
+  return !item.id.startsWith("item-unit-");
+}
+
+function isUserSection(section: OutcomeSection, rebuiltSectionIds: Set<string>): boolean {
+  const origin = (section as WithOrigin<OutcomeSection>).origin;
+  if (origin === "user") return true;
+  return !rebuiltSectionIds.has(section.id);
+}
+
+function markUserTask(task: OutcomeTask): OutcomeTask {
+  return { ...task, origin: "user" } as WithOrigin<OutcomeTask>;
+}
+
+function markUserItem(item: OutcomeItem): OutcomeItem {
+  return { ...item, origin: "user" } as WithOrigin<OutcomeItem>;
+}
+
+function markUserSection(section: OutcomeSection): OutcomeSection {
+  return {
+    ...section,
+    items: section.items.map(markUserItem),
+    origin: "user",
+  } as WithOrigin<OutcomeSection>;
+}
+
 function recomputeSectionEvidence(section: OutcomeSection): OutcomeSection {
   const ids = new Set<string>();
   for (const item of section.items) {
@@ -31,11 +71,12 @@ export function addOutcomeItem(
   sectionId: string,
   item: OutcomeItem,
 ): Outcome {
+  const trackedItem = markUserItem(item);
   return {
     ...outcome,
     sections: outcome.sections.map((section) =>
       section.id === sectionId
-        ? recomputeSectionEvidence({ ...section, items: [...section.items, item] })
+        ? recomputeSectionEvidence({ ...section, items: [...section.items, trackedItem] })
         : section,
     ),
   };
@@ -70,7 +111,7 @@ export function updateOutcomeItem(
     sections: outcome.sections.map((section) => {
       if (section.id !== sectionId) return section;
       const items = section.items.map((item) =>
-        item.id === itemId ? { ...item, ...patch } : item,
+        item.id === itemId ? markUserItem({ ...item, ...patch }) : item,
       );
       return recomputeSectionEvidence({ ...section, items });
     }),
@@ -131,7 +172,7 @@ export function moveOutcomeItem(
           toIndex === undefined
             ? next.length
             : Math.max(0, Math.min(next.length, toIndex));
-        next.splice(insertAt, 0, itemToMove);
+        next.splice(insertAt, 0, markUserItem(itemToMove));
         return recomputeSectionEvidence({ ...section, items: next });
       }
       return section;
@@ -145,12 +186,13 @@ export function replaceOutcomeItem(
   itemId: string,
   replacement: OutcomeItem,
 ): Outcome {
+  const trackedReplacement = markUserItem(replacement);
   return {
     ...outcome,
     sections: outcome.sections.map((section) => {
       if (section.id !== sectionId) return section;
       const items = section.items.map((item) =>
-        item.id === itemId ? replacement : item,
+        item.id === itemId ? trackedReplacement : item,
       );
       return recomputeSectionEvidence({ ...section, items });
     }),
@@ -189,12 +231,13 @@ export function addOutcomeTask(
   itemId: string,
   task: OutcomeTask,
 ): Outcome {
+  const trackedTask = markUserTask(task);
   return {
     ...outcome,
     sections: outcome.sections.map((section) => {
       if (section.id !== sectionId) return section;
       const items = section.items.map((item) =>
-        item.id === itemId ? { ...item, tasks: [...item.tasks, task] } : item,
+        item.id === itemId ? { ...item, tasks: [...item.tasks, trackedTask] } : item,
       );
       return recomputeSectionEvidence({ ...section, items });
     }),
@@ -204,7 +247,7 @@ export function addOutcomeTask(
 export function addOutcomeSection(outcome: Outcome, section: OutcomeSection): Outcome {
   return {
     ...outcome,
-    sections: [...outcome.sections, recomputeSectionEvidence(section)],
+    sections: [...outcome.sections, recomputeSectionEvidence(markUserSection(section))],
   };
 }
 
@@ -212,6 +255,93 @@ export function removeOutcomeSection(outcome: Outcome, sectionId: string): Outco
   return {
     ...outcome,
     sections: outcome.sections.filter((s) => s.id !== sectionId),
+  };
+}
+
+export function mergeOutcomePreservingEdits(
+  previous: Outcome | null,
+  rebuilt: Outcome,
+): Outcome {
+  if (!previous) return rebuilt;
+
+  const completedTaskIds = new Set<string>();
+  const userTasksByItemId = new Map<string, OutcomeTask[]>();
+  const prevSectionById = new Map<string, OutcomeSection>();
+  const userItemsBySectionId = new Map<string, OutcomeItem[]>();
+  const userEditedItemById = new Map<string, OutcomeItem>();
+
+  for (const section of previous.sections) {
+    prevSectionById.set(section.id, section);
+    const userItems: OutcomeItem[] = [];
+    for (const item of section.items) {
+      if (isUserItem(item)) {
+        userItems.push(item);
+        userEditedItemById.set(item.id, item);
+      }
+      const extraTasks: OutcomeTask[] = [];
+      for (const task of item.tasks) {
+        if (task.completed) completedTaskIds.add(task.id);
+        if (isUserTask(task)) extraTasks.push(task);
+      }
+      if (extraTasks.length > 0) {
+        userTasksByItemId.set(item.id, extraTasks);
+      }
+    }
+    if (userItems.length > 0) {
+      userItemsBySectionId.set(section.id, userItems);
+    }
+  }
+
+  const rebuiltSectionIds = new Set(rebuilt.sections.map((s) => s.id));
+  const mergedSections: OutcomeSection[] = rebuilt.sections.map((section) => {
+    const mergedItems: OutcomeItem[] = [];
+    const includedItemIds = new Set<string>();
+
+    for (const generatedItem of section.items) {
+      const userEdited = userEditedItemById.get(generatedItem.id);
+      if (userEdited) {
+        mergedItems.push(userEdited);
+        includedItemIds.add(userEdited.id);
+        continue;
+      }
+
+      const existingUserTasks = userTasksByItemId.get(generatedItem.id) ?? [];
+      const generatedTaskIds = new Set(generatedItem.tasks.map((t) => t.id));
+      const mergedTasks: OutcomeTask[] = [
+        ...generatedItem.tasks.map((task) =>
+          completedTaskIds.has(task.id) ? { ...task, completed: true } : task,
+        ),
+        ...existingUserTasks.filter((t) => !generatedTaskIds.has(t.id)),
+      ];
+
+      mergedItems.push({ ...generatedItem, tasks: mergedTasks });
+      includedItemIds.add(generatedItem.id);
+    }
+
+    // Re-attach user-added items that belonged to this section
+    for (const userItem of userItemsBySectionId.get(section.id) ?? []) {
+      if (!includedItemIds.has(userItem.id)) {
+        mergedItems.push(userItem);
+        includedItemIds.add(userItem.id);
+      }
+    }
+
+    return recomputeSectionEvidence({
+      ...section,
+      items: mergedItems,
+    });
+  });
+
+  // Preserve custom user sections intact
+  for (const prevSection of previous.sections) {
+    if (isUserSection(prevSection, rebuiltSectionIds)) {
+      mergedSections.push(recomputeSectionEvidence(prevSection));
+    }
+  }
+
+  return {
+    ...rebuilt,
+    sections: mergedSections,
   };
 }
 
@@ -276,30 +406,8 @@ export function refineOutcome(
   };
 
   const updatedProject = applyReaction(project, reaction);
-  const completedTaskIds = new Set<string>();
-  if (project.outcome) {
-    for (const section of project.outcome.sections) {
-      for (const item of section.items) {
-        for (const task of item.tasks) {
-          if (task.completed) completedTaskIds.add(task.id);
-        }
-      }
-    }
-  }
-
   const rebuilt = buildOutcome(updatedProject, ranking);
-  const preservedOutcome: Outcome = {
-    ...rebuilt,
-    sections: rebuilt.sections.map((section) => ({
-      ...section,
-      items: section.items.map((item) => ({
-        ...item,
-        tasks: item.tasks.map((task) =>
-          completedTaskIds.has(task.id) ? { ...task, completed: true } : task,
-        ),
-      })),
-    })),
-  };
+  const preservedOutcome = mergeOutcomePreservingEdits(project.outcome, rebuilt);
 
   return {
     ...updatedProject,
