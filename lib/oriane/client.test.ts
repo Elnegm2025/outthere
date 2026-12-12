@@ -34,11 +34,17 @@ function transport(balance = 200) {
   vi.stubEnv("ORIANE_CREDIT_CEILING", "1000");
   vi.stubEnv("VERCEL", undefined);
   vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", undefined);
+  for (const key of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) {
+    vi.stubEnv(key, undefined);
+  }
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const path = new URL(String(input)).pathname;
-    if (path === "/rest/workspace") return Response.json({ data: { id: "test-workspace" } });
-    if (path === "/rest/wallet") return Response.json({ data: { workspaceId: "test-workspace", allowanceBalance: balance, extraBalance: 0 } });
-    if (path === "/rest/wallet/pricing") return Response.json({ data: [{ reason: "search_contents_full", unit: "row", credits: 48 }] });
+    if (path === "/rest/workspace") return Response.json({ metadata: { requestId: "mock-workspace" }, data: { id: "test-workspace" } });
+    if (path === "/rest/wallet") return Response.json({ metadata: { requestId: "mock-wallet" }, data: { workspaceId: "test-workspace", allowanceBalance: balance, extraBalance: 0 } });
+    if (path === "/rest/wallet/pricing") return Response.json({ metadata: { requestId: "mock-pricing" }, data: [
+      { reason: "search_contents_full", unit: "row", credits: 48 },
+      { reason: "search_contents_basic", unit: "row", credits: 2 },
+    ] });
     if (path === "/rest/contents/search") return Response.json(seed[0], { status: 206 });
     throw new Error("Unexpected test request");
   });
@@ -136,7 +142,7 @@ it("preserves both reservations when the old ledger lacks a trailing newline", (
   expect(() => reserveCredits(1)).toThrow("lifetime credit ceiling");
 });
 
-function publicTransport(total = 0) {
+function publicTransport(total = 0, onReserve?: () => void) {
   const fetch = transport(10_000);
   const recorded = fetch.getMockImplementation()!;
   const leases = new Set<string>();
@@ -170,7 +176,7 @@ function publicTransport(total = 0) {
     if (script.includes("ZCARD")) {
       const [lease, , ceiling, rate, concurrency] = args;
       if (total >= Number(ceiling)) return Response.json({ result: "credit_ceiling" });
-      if ((starts.get(ipOrLease) ?? 0) >= Number(rate)) return Response.json({ result: "rate_limit" });
+      if (Number(rate) && (starts.get(ipOrLease) ?? 0) >= Number(rate)) return Response.json({ result: "rate_limit" });
       if (leases.size >= Number(concurrency)) return Response.json({ result: "concurrency_limit" });
       leases.add(lease);
       starts.set(ipOrLease, (starts.get(ipOrLease) ?? 0) + 1);
@@ -180,6 +186,7 @@ function publicTransport(total = 0) {
       if (total + Number(amount) > Number(ceiling)) return Response.json({ result: "credit_ceiling" });
       total += Number(amount);
       held.set(reservation, Number(amount));
+      onReserve?.();
     } else {
       expect(script).toContain("total - held + used");
       const [, reservation, used] = entries;
@@ -193,6 +200,49 @@ function publicTransport(total = 0) {
 }
 
 const publicRequest = (ip: string) => new Request("https://example.com/api/discover", { headers: { "x-vercel-forwarded-for": ip } });
+
+it("does not let a direct serverless client spend with a caller-supplied reservation and no store", async () => {
+  const fetch = transport();
+  vi.stubEnv("VERCEL", "1");
+  const fakeReservation = vi.fn(async () => ({ settle: async () => {} }));
+  const client = Reflect.construct(Oriane, [48, undefined, undefined, fakeReservation]) as Oriane;
+  await expect(client.search({ operator: "and" }, 1, "full")).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(fakeReservation).not.toHaveBeenCalled();
+});
+
+it("does not fall back to the file ledger for local requests when Redis is configured", async () => {
+  const store = publicTransport(2999);
+  vi.stubEnv("VERCEL", undefined);
+  const file = ledger();
+  const client = new Oriane(48);
+  try {
+    await expect(client.search({ operator: "and" }, 1, "full")).rejects.toThrow("credit_ceiling");
+    expect(store.total()).toBe(2999);
+    expect(readFileSync(file, "utf8")).toBe("");
+  } finally {
+    await client.release();
+    store.allowResponse();
+  }
+});
+
+it("counts seed requests against the same shared ceiling without touching the file ledger", async () => {
+  const store = publicTransport(2999);
+  vi.stubEnv("VERCEL", undefined);
+  const file = ledger();
+  vi.stubEnv("ORIANE_SEED_LEDGER", join(file, "..", "seed.jsonl"));
+  const args = process.argv.slice(2);
+  process.argv.splice(2, process.argv.length, "--spend", "bali-food");
+  try {
+    await expect(import("../../scripts/seed-oriane.mjs")).rejects.toThrow("credit_ceiling");
+    expect(store.total()).toBe(2999);
+    expect(readFileSync(file, "utf8")).toBe("");
+    expect(store.fetch.mock.calls.some(([input]) => String(input).includes("/rest/contents/search"))).toBe(false);
+  } finally {
+    process.argv.splice(2, process.argv.length, ...args);
+    store.allowResponse();
+  }
+});
 
 it("never contacts the Vercel ledger or Oriane when live is off or storage is missing", async () => {
   const { fetch } = publicTransport();
@@ -225,20 +275,14 @@ it("holds the lifetime cap against concurrent public requests and refunds only c
 });
 
 it("refunds a shared reservation when the deadline expires before a paid request is sent", async () => {
-  const fetch = transport();
-  vi.stubEnv("VERCEL", "1");
   const deadline = new AbortController();
-  const settle = vi.fn().mockResolvedValue(undefined);
-  const reserve = vi.fn(async () => {
-    deadline.abort();
-    return { settle };
-  });
-  const client = new Oriane(48, undefined, deadline.signal, reserve);
+  const store = publicTransport(2952, () => deadline.abort());
+  const client = new Oriane(48, undefined, deadline.signal, publicRequest("192.0.2.1"));
 
   await expect(client.search({ operator: "and" }, 1, "full")).rejects.toMatchObject({ name: "AbortError" });
-  expect(reserve).toHaveBeenCalledWith(48);
-  expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
-  expect(settle).toHaveBeenCalledWith(0);
+  expect(store.fetch.mock.calls.filter(([input]) => String(input).includes("/rest/contents/search"))).toHaveLength(0);
+  expect(store.total()).toBe(2952);
+  await client.release();
 });
 
 it("rate limits by IP separately from the global live concurrency limit", async () => {

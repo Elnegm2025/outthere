@@ -2,8 +2,8 @@ import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { DiscoveryResult } from "../contracts";
 import { Oriane } from "../oriane/client";
-import { spendingEnabled } from "../oriane/spending.mjs";
-import { LiveUnavailable, serverlessStore, type LiveLimit } from "./serverless-ledger";
+import { spendingEnabled, usesSharedLedger } from "../oriane/spending.mjs";
+import { LiveUnavailable, sharedStore, type LiveLimit } from "./shared-ledger.mjs";
 
 let active = false;
 let starts: number[] = [];
@@ -44,31 +44,33 @@ function access(request: Request) {
 export function discoveryAccess(request: Request) {
   let reason: LiveLimit | undefined;
   const onLimit = (limit: LiveLimit) => { reason ??= limit; };
-  const store = serverlessStore(onLimit);
+  const store = usesSharedLedger() ? sharedStore(onLimit) : undefined;
   const local = authorizedLive(request);
-  let lease: Awaited<ReturnType<NonNullable<typeof store>["acquire"]>> | undefined;
+  const localAccess = store && !process.env.VERCEL && process.env.ORIANE_SINGLE_PROCESS_LIVE === "1" ? access(request) : undefined;
+  let sharedClient: Oriane | undefined;
   let client: Promise<Oriane> | undefined;
   return {
-    enabled: Boolean(store || local),
-    cache: store?.cache,
+    enabled: Boolean(local || (store && (process.env.VERCEL || localAccess))),
+    cache: store && (process.env.VERCEL || localAccess) ? store.cache : undefined,
     onLimit,
     limit: () => reason,
     async getClient() {
       if (local) return local.client;
-      if (!store || reason) throw new LiveUnavailable(reason ?? "unavailable");
+      if (!store || reason || (!process.env.VERCEL && !localAccess)) throw new LiveUnavailable(reason ?? "unavailable");
       return client ??= (async () => {
-        const requestLimit = limit(process.env.ORIANE_REQUEST_CREDITS, 212);
+        const requestLimit = localAccess?.requestLimit ?? limit(process.env.ORIANE_REQUEST_CREDITS, 212);
         if (!requestLimit || !process.env.ORIANE_API_KEY?.trim()) {
           onLimit("unavailable");
           throw new LiveUnavailable("unavailable");
         }
-        lease = await store.acquire(request);
-        return new Oriane(requestLimit, undefined, AbortSignal.any([request.signal, AbortSignal.timeout(65_000)]), lease.reserve);
+        sharedClient = new Oriane(requestLimit, undefined, AbortSignal.any([request.signal, AbortSignal.timeout(65_000)]), request, onLimit);
+        await sharedClient.prepare();
+        return sharedClient;
       })();
     },
     async release() {
       local?.release();
-      await lease?.release();
+      await sharedClient?.release();
     },
   };
 }
