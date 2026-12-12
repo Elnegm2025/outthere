@@ -18,9 +18,11 @@ export async function POST(request: Request): Promise<Response> {
     const understanding = now();
     const plan = planDiscovery(input);
     const scope = discoveryScope(input);
+    const followUp = input.reactions?.findLast(({ type }) => type === "alternatives" || type === "more_like_this" || type === "refine");
+    const exclude = followUp?.type === "alternatives" && followUp.contentId ? new Set([followUp.contentId]) : undefined;
     const discovering = now();
     const report = { completed: 0, failed: 0 };
-    const discovery = await runDiscovery(plan.tasks, undefined, visualSearchContext(input), scope, report, live);
+    const discovery = await runDiscovery(plan.tasks, undefined, visualSearchContext(input), scope, report, live, exclude);
     const curating = now();
     const ranking = rankContent(input, discovery);
     const cached = discovery.content.filter(({ provenance }) => provenance.mode === "cache").length;

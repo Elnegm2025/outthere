@@ -53,14 +53,15 @@ export const planDiscovery = (({ intent, preferences }) => {
     preferences[placeKey] !== originalValues[placeKey];
   const domain = changedPlace ? BUILTIN_DOMAINS.find(({ id }) => id === intent.domain) : undefined;
   const followUps = intent.discoveryTasks.filter(({ id }) => id.startsWith("followup-")).reverse();
-  const plannedTasks = domain
+  const categories = domain
     ? domain.buildDiscoveryTasks(intent.rawIntent, domain.extract(intent.rawIntent, intent.rawIntent.toLowerCase()), values)
     : intent.discoveryTasks.filter(({ id }) => !id.startsWith("followup-"));
-  const prioritizedTasks = [...followUps, ...plannedTasks];
-  const tasks = prioritizedTasks.length ? prioritizedTasks : [{
+  const generalTasks = categories.length || (followUps.length && !materials) ? categories : [{
     id: "goal", label: "Your intention", objective: intent.goal,
     queries: [{ strategy: "caption" as const, text: intent.goal }],
   }];
+  const roomTasks = materials ? generalTasks.slice(0, 1) : [];
+  const tasks = [...roomTasks, ...followUps, ...generalTasks.slice(roomTasks.length)];
   return {
     tasks: tasks.filter(({ id }) => !avoidDining || !id.startsWith("exp-food-drinks-")).slice(0, 6).map((task, index): EvidenceTask => {
       const seen = new Set<string>();

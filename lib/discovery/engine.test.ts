@@ -9,6 +9,7 @@ import { Oriane } from "../oriane/client";
 import { toSocialContent, type Snapshot } from "../oriane/content";
 import { buildOutcome } from "../outcome/builder";
 import { createProjectFromIntent } from "../projects/store";
+import { applyReaction } from "../ranking/reactions";
 import { analyze } from "./analyzer";
 import { checkReality, runDiscovery } from "./engine";
 import { planDiscovery, visualSearchContext } from "./planner";
@@ -200,6 +201,34 @@ it.each([
     && supportingContentIds.every((id) => contentIds.has(id))
     && tasks.every((task) => task.supportingContentIds.length > 0 && task.supportingContentIds.every((id) => contentIds.has(id))))).toBe(true);
   if (format === "experience_collection") expect(outcome.sections.some(({ id }) => id === "dining-drinks")).toBe(false);
+});
+
+it("keeps the room context on its own task and never returns the source as its own alternative", async () => {
+  vi.stubEnv("ORIANE_LIVE_ENABLED", undefined);
+  const { intent } = interpretIntentSync({ rawIntent: "Help me redesign my living room with warm minimalism and natural materials." });
+  const submit = async (input: Pick<ReturnType<typeof createProjectFromIntent>, "intent" | "preferences" | "reactions">) => {
+    const response = await discover(new Request("https://example.com/api/discover", {
+      method: "POST", body: JSON.stringify(input),
+    }));
+    const result: DiscoverResponse = await response.json();
+    if (!result.ok) throw new Error(result.error.message);
+    return result.data;
+  };
+  const project = createProjectFromIntent(intent);
+  const discovery = await submit(project);
+  const source = discovery.content.find(({ creator }) => creator.handle === "theinteriordesignshow")!;
+  const updated = applyReaction({ ...project, discovery }, {
+    id: "alternative", type: "alternatives", contentId: source.id, createdAt: "2026-01-01T00:00:00Z",
+  });
+  const result = await submit(updated);
+  const context = { strategy: "caption", text: "living room natural materials" };
+  const roomTask = discovery.plan.tasks.find(({ queries }) => queries.some(({ text }) => text === context.text))!;
+  expect(result.plan.tasks.find(({ id }) => id === roomTask.id)?.queries).toContainEqual(context);
+  const alternative = result.plan.tasks.find(({ id }) => id.startsWith("followup-alt-"));
+  expect(alternative).toBeDefined();
+  expect(alternative?.queries).not.toContainEqual(context);
+  expect(result.content.map(({ id }) => id)).not.toContain(source.id);
+  expect(result.ranking.map(({ contentId }) => contentId)).not.toContain(source.id);
 });
 
 it("excludes genuine dinner-venue posts when a Bali date night excludes restaurants", async () => {
