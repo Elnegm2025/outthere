@@ -4,6 +4,11 @@ import { interpretIntent, interpretIntentSync, refineIntent } from "./interprete
 const baliWithBudget = "I want to spend four days in Bali with friends, focused on beach clubs and nightlife, with a budget of AED 5,000.";
 
 describe("custom natural-language intentions", () => {
+  it.each(["May", "January", "December", "Friday", "Summer"])("does not treat %s as the trip destination", (when) => {
+    expect(interpretIntentSync({ rawIntent: `Plan a Bali trip in ${when}` }).intent.constraints.destination).toBe("Bali");
+    expect(interpretIntentSync({ rawIntent: `Plan a trip in ${when}` }).intent.constraints.destination).toBeUndefined();
+  });
+
   it("identifies the Bali trip's group, budget, and nightlife priorities without re-asking", () => {
     const { intent } = interpretIntentSync({ rawIntent: baliWithBudget });
     expect(intent).toMatchObject({

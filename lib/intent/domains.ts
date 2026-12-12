@@ -124,6 +124,12 @@ const NUMBER_WORDS: Record<string, number> = {
   fourteen: 14,
 };
 
+const TRAVEL_TIMING = new Set([
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "spring", "summer", "autumn", "fall", "winter",
+]);
+
 function extractDurationDays(normalized: string): number | undefined {
   const numericMatch = normalized.match(/\b(\d{1,2})[\s-]*(?:days?|nights?)\b/);
   if (numericMatch) {
@@ -254,10 +260,12 @@ function extractDestination(rawIntent: string): string | undefined {
     }
   }
 
-  const prepMatch = rawIntent.match(
-    /\b(?:to|in|around|visit|visiting)\s+([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})/u,
-  );
-  if (prepMatch && !STOP_WORDS.has(prepMatch[1].toLowerCase())) return prepMatch[1];
+  for (const [, candidate] of rawIntent.matchAll(
+    /\b(?:to|in|around|visit|visiting)\s+([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})/gu,
+  )) {
+    const lowerCandidate = candidate.toLowerCase();
+    if (!STOP_WORDS.has(lowerCandidate) && !TRAVEL_TIMING.has(lowerCandidate.split(/\s+/)[0])) return candidate;
+  }
 
   // 2. Otherwise match a known destination that is not preceded by "from "
   for (const place of knownDestinations) {
