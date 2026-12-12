@@ -1,5 +1,12 @@
 import type { Metadata } from "next";
+import { Instrument_Serif, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { BottomNav } from "@/components/nav/BottomNav";
+import { OutthereProvider } from "@/components/providers/OutthereProvider";
 import "./globals.css";
+
+const display = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-display" });
+const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-sans" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
   title: "OUTTHERE",
@@ -8,8 +15,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
+      <body>
+        <OutthereProvider>
+          <BottomNav />
+          {children}
+        </OutthereProvider>
+      </body>
     </html>
   );
 }
