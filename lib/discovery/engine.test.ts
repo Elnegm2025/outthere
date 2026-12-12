@@ -202,6 +202,22 @@ it.each([
   if (format === "experience_collection") expect(outcome.sections.some(({ id }) => id === "dining-drinks")).toBe(false);
 });
 
+it("excludes genuine dinner-venue posts when a Bali date night excludes restaurants", async () => {
+  vi.stubEnv("ORIANE_LIVE_ENABLED", undefined);
+  const find = async (rawIntent: string) => {
+    const { intent } = interpretIntentSync({ rawIntent });
+    expect(intent.domain).toBe("experience");
+    const response = await discover(new Request("https://example.com/api/discover", {
+      method: "POST", body: JSON.stringify({ intent, preferences: {} }),
+    }));
+    const result: DiscoverResponse = await response.json();
+    if (!result.ok) throw new Error(result.error.message);
+    return result.data.content.map(({ creator }) => creator.handle);
+  };
+  expect(await find("I want to discover unusual date night experiences in Bali.")).toContain("missfishbali");
+  expect(await find("I want to discover unusual date night experiences in Bali that are not restaurants.")).not.toContain("missfishbali");
+});
+
 it("exposes the shared lifetime cap with an empty response and makes no Oriane calls", async () => {
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("ORIANE_LIVE_ENABLED", "true");

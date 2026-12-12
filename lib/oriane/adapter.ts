@@ -18,8 +18,8 @@ export type RetrievalReport = { completed: number; failed: number };
 export function inScope(row: OrianeRow, scope?: RetrievalScope) {
   if (!scope) return true;
   const main = [row.title, row.caption, ...row.media.map(({ caption }) => caption)].filter(Boolean).join(" ");
-  const primaryTerms = new Set(terms(substantive(main)));
-  if (scope.avoidDining && (primaryTerms.has("restaurant"))) return false;
+  const primaryText = normalized(substantive(main));
+  if (scope.avoidDining && /\b(?:restaurants?|(?:dinner|dining) (?:spots?|venues?))\b/.test(primaryText)) return false;
   const context = new Set(terms(substantive([...textFor(row), row.locationName].filter(Boolean).join(" "))));
   return scope.required.every((topic) => {
     const expected = terms(topic);
@@ -117,9 +117,10 @@ export async function retrieveTasks(
   if (!missing.length) return cached;
   const cache = access?.cache;
   const requestKey = `retrieval:v1:${JSON.stringify({ tasks, exclude: [...exclude].sort(), minimumCached, visualContext, scope })}`;
+  const eligible = (source: Source) => !exclude.has(source.row.id) && inScope(source.row, scope);
   try {
     const recorded = await cache?.read<Source[]>(requestKey);
-    if (recorded) return distinct([...recorded.map((source): Source => ({
+    if (recorded) return distinct([...recorded.filter(eligible).map((source): Source => ({
       ...source, provenance: { ...source.provenance, mode: "cache" },
     })), ...cached]);
   } catch {
@@ -142,7 +143,6 @@ export async function retrieveTasks(
   };
   const captions = await settle(missing.slice(0, 3).map((task) => captionSearch(getClient, task, cache)));
   captions.push(...await settle(missing.slice(3, 6).map((task) => captionSearch(getClient, task, cache))));
-  const eligible = (source: Source) => !exclude.has(source.row.id) && inScope(source.row, scope);
   const captionsAndCache = distinct([...captions.filter(eligible), ...cached]);
   const visualTasks = missing.filter((task) => task.queries.some(({ strategy }) => strategy === "visual")
     && options(task, captionsAndCache).length < minimumCached).slice(0, 2);
