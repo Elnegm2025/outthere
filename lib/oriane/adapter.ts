@@ -62,9 +62,10 @@ async function captionSearch(client: Oriane, task: DiscoveryTask) {
   });
 }
 
-async function visualSearch(client: Oriane, task: DiscoveryTask) {
-  const text = task.queries.find(({ strategy }) => strategy === "visual")?.text.trim();
-  if (!text) return [];
+async function visualSearch(client: Oriane, task: DiscoveryTask, visualContext: string) {
+  const query = task.queries.find(({ strategy }) => strategy === "visual")?.text.trim();
+  if (!query) return [];
+  const text = visualContext ? `${query}; preferences: ${visualContext}`.slice(0, 300) : query;
   return cachedSearch(`visual:${text}`, async () => {
     const result = await client.textAsset(text);
     const search = await client.search({
@@ -79,7 +80,11 @@ function fulfilled<T>(results: PromiseSettledResult<T[]>[]) {
   return results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
 }
 
-export async function retrieveTasks(tasks: DiscoveryTask[], client?: Oriane, exclude = new Set<string>(), minimumCached = 2) {
+export async function retrieveTasks(
+  tasks: DiscoveryTask[],
+  client?: Oriane,
+  { exclude = new Set<string>(), minimumCached = 2, visualContext = "" } = {},
+) {
   const pool = availableSources().filter(({ row }) => !exclude.has(row.id));
   const cached = distinct(tasks.flatMap((task) => options(task, pool)));
   if (!client) return cached;
@@ -89,7 +94,7 @@ export async function retrieveTasks(tasks: DiscoveryTask[], client?: Oriane, exc
   const captions = fulfilled(await Promise.allSettled(missing.slice(0, 3).map((task) => captionSearch(client, task))));
   captions.push(...fulfilled(await Promise.allSettled(missing.slice(3, 6).map((task) => captionSearch(client, task)))));
   const visualTasks = missing.filter((task) => task.queries.some(({ strategy }) => strategy === "visual")).slice(0, 3);
-  const visual = fulfilled(await Promise.allSettled(visualTasks.map((task) => visualSearch(client, task))));
+  const visual = fulfilled(await Promise.allSettled(visualTasks.map((task) => visualSearch(client, task, visualContext))));
   const baseRows = distinct([...captions, ...visual]).filter((source) => !exclude.has(source.row.id) && toSocialContent(source));
   const visuals = new Set(visual.map(({ row }) => row.id));
   const shortlist = baseRows.map((source) => ({

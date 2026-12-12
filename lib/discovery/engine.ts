@@ -18,8 +18,8 @@ export function assemble(tasks: DiscoveryTask[], sources: Source[], limit = 24):
   return { content: evaluated.map(({ content }) => content), analyses, clusters: clusterContent(analyses) };
 }
 
-export async function runDiscovery(tasks: DiscoveryTask[], client?: Oriane) {
-  return assemble(tasks, await retrieveTasks(tasks, client));
+export async function runDiscovery(tasks: DiscoveryTask[], client?: Oriane, visualContext?: string) {
+  return assemble(tasks, await retrieveTasks(tasks, client, { visualContext }));
 }
 
 export async function checkReality(request: RealityCheckRequest, client?: Oriane): Promise<RealityCheckResult> {
@@ -42,7 +42,7 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
     ? { id: entity.id, label: entity.name, objective: entity.name, queries: [{ strategy: "caption" as const, text: entity.name }, { strategy: "visual" as const, text: entity.name }] }
     : plan.tasks.find(({ id }) => id === entity.id);
   if (!task) return none("No evidence query is available for the requested subject.");
-  const candidates = await retrieveTasks([task], client, new Set([request.contentId]), 8);
+  const candidates = await retrieveTasks([task], client, { exclude: new Set([request.contentId]), minimumCached: 8 });
   const subject = new Set(terms(entity.name));
   const matchingDetails = (item: Evidence) => {
     if (item.kind !== "creator_statement" && !(item.kind === "observed" && item.source === "ocr")) return [];

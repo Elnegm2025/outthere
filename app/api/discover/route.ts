@@ -1,7 +1,7 @@
 import type { DiscoverResponse } from "../../../lib/contracts";
 import { authorizedLive } from "../../../lib/cache/budget";
 import { runDiscovery } from "../../../lib/discovery/engine";
-import { planDiscovery } from "../../../lib/discovery/planner";
+import { planDiscovery, visualSearchContext } from "../../../lib/discovery/planner";
 import { boundedJson, discoverRequest } from "../../../lib/discovery/request";
 import { rankContent } from "../../../lib/ranking/ranker";
 
@@ -13,7 +13,7 @@ export async function POST(request: Request): Promise<Response> {
   const live = authorizedLive(request);
   try {
     const plan = planDiscovery(input);
-    const discovery = await runDiscovery(plan.tasks, live?.client);
+    const discovery = await runDiscovery(plan.tasks, live?.client, visualSearchContext(input));
     const ranking = rankContent(input, discovery);
     return Response.json({ ok: true, data: { ...discovery, plan, ranking } } satisfies DiscoverResponse);
   } catch {

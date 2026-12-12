@@ -2,14 +2,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cachedSearch, seededSources } from "../cache/oriane";
 import seed from "../cache/seed.json";
 import type { DiscoveryTask, Intent } from "../contracts";
+import { Oriane } from "../oriane/client";
 import { toSocialContent, type Snapshot } from "../oriane/content";
 import { analyze } from "./analyzer";
 import { checkReality, runDiscovery } from "./engine";
-import { planDiscovery } from "./planner";
+import { planDiscovery, visualSearchContext } from "./planner";
 import { matchTask } from "./relevance";
 
 vi.mock("server-only", () => ({}));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 function task(text: string, label = text): DiscoveryTask {
   return { id: text, label, objective: text, queries: [{ strategy: "caption", text }] };
@@ -100,4 +104,21 @@ it("does not use a song transcript as a different perspective on Bali nightlife"
   const comparison = await checkReality({ intent: intent([nightlife]), contentId: source.row.id, entityId: nightlife.id });
   expect(comparison.content.some(({ id }) => id === music.row.id)).toBe(false);
   expect(comparison.claims.every(({ evidence }) => evidence.some((item) => item.kind === "unavailable" || matchTask(nightlife, item.text)))).toBe(true);
+});
+
+it("passes preferences to semantic retrieval without treating them as cache relevance evidence", async () => {
+  const beachClub = seededSources().find(({ row }) => row.profileHandle === "scottlimmm")!;
+  const input = { intent: intent([task("Bali yoga")]), preferences: { setting: "beach clubs" } };
+  const plan = planDiscovery(input);
+  expect(plan.tasks[0].queries).toContainEqual({ strategy: "visual", text: "Bali yoga" });
+  expect(matchTask(task("Bali beach clubs"), beachClub.row.caption!)).not.toBeNull();
+  expect((await runDiscovery(plan.tasks)).content).toEqual([]);
+
+  vi.stubEnv("ORIANE_API_KEY", "local-test-only");
+  const client = new Oriane(320, () => {});
+  const search = vi.spyOn(client, "search").mockRejectedValue(new Error("No matching recording"));
+  const asset = vi.spyOn(client, "textAsset").mockRejectedValue(new Error("No matching recording"));
+  await runDiscovery(plan.tasks, client, visualSearchContext(input));
+  expect(search).toHaveBeenCalledOnce();
+  expect(asset).toHaveBeenCalledWith("Bali yoga; preferences: beach clubs");
 });
