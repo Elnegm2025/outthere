@@ -40,5 +40,5 @@ The browser suite runs the three cache-backed journeys in desktop Chromium and P
 ## Release limits
 
 - Public Vercel discovery is cache-only. The seed has 37 recorded, attributable Oriane posts; searches outside its coverage can return no matches. Oriane reported **2,114 credits** for the original verification and seed generation, not for demo playback.
-- Live search requires controlled single-process hosting, a server-side `ORIANE_API_KEY`, a private live access token, and a persistent budget ledger. Never put either secret in client code. The [Oriane notes](ORIANE_INTEGRATION.md) document the setup.
+- Paid calls are off by default. The [Oriane notes](ORIANE_INTEGRATION.md) document the opt-in switch, lifetime credit ceiling, and free wallet check.
 - Intent interpretation is deterministic, not LLM-backed. Source links and metadata are checked; third-party embed playback was not tested for this release.

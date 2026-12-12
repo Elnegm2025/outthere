@@ -39,5 +39,5 @@ Playwright defaults to a local production build on port 3100. Set `BASE_URL` to 
 
 ## Known limits
 
-- Public production is cache-only. Unsupported prompts can return no matches, and Reality Check may not have enough evidence. Controlled live use requires a server-side `ORIANE_API_KEY`, private bearer token, and budget ledger on single-process hosting; it is disabled on Vercel.
+- Public production is cache-only. Unsupported prompts can return no matches, and Reality Check may not have enough evidence. Paid calls are off by default and blocked on Vercel; see [Oriane integration](ORIANE_INTEGRATION.md) for controlled live use.
 - Intent interpretation is deterministic. Third-party embed playback and authorized live retrieval were not part of this release verification.

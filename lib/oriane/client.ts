@@ -1,5 +1,6 @@
 import "server-only";
 import type { components, operations } from "./schema";
+import { assertSpendingEnabled, reserveCredits } from "./spending.mjs";
 
 export type SearchBody = components["schemas"]["SearchContentsRequest.Body"];
 export type Content = components["schemas"]["SearchContentsResponse.BasicResult.Body"];
@@ -25,7 +26,7 @@ export class Oriane {
 
   constructor(
     private readonly budget: number,
-    private readonly reserveSession: (credits: number) => void,
+    private readonly session?: { id: string; limit: number },
     private readonly signal?: AbortSignal,
   ) {
     const key = process.env.ORIANE_API_KEY?.trim();
@@ -35,6 +36,7 @@ export class Oriane {
   }
 
   private async request<T>(path: string, body?: unknown): Promise<T> {
+    if (body !== undefined) assertSpendingEnabled();
     if (this.requests >= 16) throw new Error("Oriane request cap reached.");
     this.requests++;
     const timeout = AbortSignal.timeout(path.includes("sort=visualSimilarity") ? 45000 : 12000);
@@ -66,13 +68,14 @@ export class Oriane {
   }
 
   private async reserve(reason: Price["reason"], unit: Price["unit"], quantity: number) {
+    assertSpendingEnabled();
     const { prices, balance } = await (this.quote ??= this.verify());
     const price = prices.find((row) => row.reason === reason && row.unit === unit)?.credits;
     if (!price || !Number.isSafeInteger(price) || price < 1) throw new Error("Oriane unit price unavailable.");
     const credits = price * quantity;
     this.signal?.throwIfAborted();
     if (this.reserved + credits > Math.min(this.budget, balance)) throw new Error("Oriane credit cap would be exceeded.");
-    this.reserveSession(credits);
+    reserveCredits(credits, this.session?.id, this.session?.limit);
     this.reserved += credits;
   }
 

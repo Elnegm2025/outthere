@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:contract": "playwright test --project=api-contract",
-    "test:bundle": "node scripts/check-client-bundle.mjs"
+    "test:bundle": "node scripts/check-client-bundle.mjs",
+    "oriane:balance": "node scripts/oriane-balance.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
