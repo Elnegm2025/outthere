@@ -97,6 +97,25 @@ test.describe("§18 cache-backed acceptance journeys", () => {
     expect(intent.constraints).not.toHaveProperty("durationDays");
   });
 
+  test("Skip optional questions bypasses invalid optional values but still validates required fields", async ({ page }) => {
+    await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    const tripLength = page.getByLabel(/Trip length/);
+    const destination = page.getByLabel(/Destination/);
+    const skip = page.getByRole("button", { name: "Skip optional questions" });
+    await tripLength.fill("99");
+    await page.getByRole("button", { name: "Start Discovery" }).click();
+    await expect(tripLength).toBeFocused();
+
+    await destination.fill("");
+    await skip.click();
+    await expect(destination).toBeFocused();
+
+    await destination.fill("Bali");
+    const discovery = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/discover");
+    await skip.click();
+    expect((await discovery).postDataJSON().preferences).toMatchObject({ destination: "Bali", durationDays: 5 });
+  });
+
   test("Bali: inferred preferences, attributed discovery, reranking, Reality Check and a persistent itinerary edit", async ({ page }, info) => {
     await expressIntent(page, "I want five days in Bali for local food and nightlife");
     await expect(page.getByLabel(/Destination/)).toHaveValue("Bali");

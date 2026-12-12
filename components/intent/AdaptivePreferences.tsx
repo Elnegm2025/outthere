@@ -95,7 +95,10 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
       event.preventDefault();
       if (missingMultiSelect) return;
       const submit = event.nativeEvent;
-      onStart(submit instanceof SubmitEvent && submit.submitter?.getAttribute("value") === "skip-optional");
+      const skipOptional = submit instanceof SubmitEvent && submit.submitter?.getAttribute("value") === "skip-optional";
+      const invalidRequired = skipOptional && event.currentTarget.querySelector<HTMLInputElement>("input:required:invalid");
+      if (invalidRequired && !invalidRequired.reportValidity()) return;
+      onStart(skipOptional);
     }}>
       <div className="row"><SlidersHorizontal size={19} className="accent-text" /> <span className="eyebrow">Make it yours</span></div>
       <h2 className="section-heading">Set the direction.</h2>
@@ -136,7 +139,7 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
       <div className="sticky-actions row">
         <button className="pill primary" disabled={busy || missingMultiSelect}>{busy ? "Updating direction…" : "Start Discovery"} <ArrowRight size={18} /></button>
         {(clarifications.length > 0 || controls.some(({ required }) => !required)) &&
-          <button type="submit" value="skip-optional" className="pill" disabled={busy || missingMultiSelect}>Skip optional questions</button>}
+          <button type="submit" value="skip-optional" formNoValidate className="pill" disabled={busy || missingMultiSelect}>Skip optional questions</button>}
       </div>
     </form>
   );
