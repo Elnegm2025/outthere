@@ -8,6 +8,7 @@ import type {
   PreferenceValue,
   PreferenceValues,
 } from "../contracts";
+import { hasPreferenceValue } from "./values";
 
 export type ExtractedEntities = {
   constraints: PreferenceValues;
@@ -124,13 +125,13 @@ const NUMBER_WORDS: Record<string, number> = {
 };
 
 function extractDurationDays(normalized: string): number | undefined {
-  const numericMatch = normalized.match(/\b(\d{1,2})\s*(?:days?|nights?)\b/);
+  const numericMatch = normalized.match(/\b(\d{1,2})[\s-]*(?:days?|nights?)\b/);
   if (numericMatch) {
     const parsed = Number.parseInt(numericMatch[1], 10);
     if (parsed >= 1 && parsed <= 60) return parsed;
   }
   const wordMatch = normalized.match(
-    /\b(one|two|three|four|five|six|seven|eight|nine|ten|twelve|fourteen)\s*(?:days?|nights?)\b/,
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten|twelve|fourteen)[\s-]*(?:days?|nights?)\b/,
   );
   if (wordMatch) {
     return NUMBER_WORDS[wordMatch[1]];
@@ -142,15 +143,36 @@ function extractDurationDays(normalized: string): number | undefined {
   return undefined;
 }
 
-function extractBudget(normalized: string): string | undefined {
-  const dollarMatch = normalized.match(/\$\s*(\d[\d,]*)/);
-  if (dollarMatch) {
-    const amount = Number.parseInt(dollarMatch[1].replace(/,/g, ""), 10);
-    if (amount <= 150) return "budget";
-    if (amount <= 800) return "moderate";
-    if (amount <= 2500) return "elevated";
-    return "luxury";
+const USD_PER_CURRENCY: Record<string, number> = {
+  AED: 1 / 3.6725, USD: 1, EUR: 1.1, GBP: 1.3, JPY: 0.007,
+  $: 1, "€": 1.1, "£": 1.3, "¥": 0.007,
+};
+const currency = String.raw`\b(?:AED|USD|EUR|GBP|JPY)\b|[$€£¥]`;
+const amountPattern = String.raw`\d+(?:,\d{3})*(?:\.\d+)?`;
+const moneyPattern = new RegExp(
+  `(${currency})\\s*(${amountPattern})|(?<![\\w,.])(${amountPattern})\\s*(${currency})`, "gi",
+);
+
+export function extractMoneyConstraints(text: string): PreferenceValues {
+  const constraints: PreferenceValues = {};
+  const matches = [...text.matchAll(moneyPattern)];
+  for (const [index, match] of matches.entries()) {
+    const [budgetText, prefix, prefixAmount, suffixAmount, suffix] = match;
+    const amount = Number((prefixAmount ?? suffixAmount).replace(/,/g, "")) * USD_PER_CURRENCY[(prefix ?? suffix).toUpperCase()];
+    const previous = matches[index - 1];
+    const before = text.slice(previous ? previous.index + previous[0].length : 0, match.index)
+      .split(/[,;.!?]|\band\b/i).at(-1) ?? "";
+    const after = text.slice(match.index + budgetText.length, matches[index + 1]?.index);
+    const lodging = /\b(?:accommodation|lodging|hotels?)\s*(?:budget|cost|allowance)?\s*(?:of|is|under|up to|:)?\s*$/i.test(before)
+      || /^\s*(?:for|on)\s+(?:the\s+)?(?:accommodation|lodging|hotels?)\b/i.test(after);
+    const key = lodging ? "accommodationBudget" : "budget";
+    constraints[key] = amount <= 150 ? "budget" : amount <= 800 ? "moderate" : amount <= 2500 ? "elevated" : "luxury";
+    constraints[`${key}Text`] = budgetText;
   }
+  return constraints;
+}
+
+function extractBudget(normalized: string): string | undefined {
   if (/\b(cheap|budget|affordable|low[- ]cost|under \$|diy|thrift|frugal|inexpensive)\b/.test(normalized)) {
     return "budget";
   }
@@ -232,6 +254,11 @@ function extractDestination(rawIntent: string): string | undefined {
     }
   }
 
+  const prepMatch = rawIntent.match(
+    /\b(?:to|in|around|visit|visiting)\s+([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})/u,
+  );
+  if (prepMatch && !STOP_WORDS.has(prepMatch[1].toLowerCase())) return prepMatch[1];
+
   // 2. Otherwise match a known destination that is not preceded by "from "
   for (const place of knownDestinations) {
     const escaped = place.replace(/\s+/g, "\\s+");
@@ -242,15 +269,6 @@ function extractDestination(rawIntent: string): string | undefined {
     }
   }
 
-  const prepMatch = rawIntent.match(
-    /\b(?:to|in|around|visit|visiting|trip to|travel to|days in|nights in|week in)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/,
-  );
-  if (prepMatch) {
-    const candidate = prepMatch[1].trim();
-    if (!STOP_WORDS.has(candidate.toLowerCase())) {
-      return candidate;
-    }
-  }
   return undefined;
 }
 
@@ -265,11 +283,7 @@ function extractMatchedList(normalized: string, mapping: Record<string, RegExp>)
 }
 
 function hasValue(values: PreferenceValues, key: string): boolean {
-  const value = values[key];
-  if (value === undefined || value === null) return false;
-  if (typeof value === "string") return value.trim().length > 0;
-  if (Array.isArray(value)) return value.length > 0;
-  return true;
+  return hasPreferenceValue(values[key]);
 }
 
 function stringValue(values: PreferenceValues, key: string): string | undefined {
@@ -357,8 +371,8 @@ const travelDomain: DomainDefinition = {
     const interests = extractMatchedList(normalized, {
       nightlife: /\b(nightlife|clubs?|beach clubs?|bars?|party|cocktails?|rooftop)\b/,
       food: /\b(food|restaurants?|cafes?|coffee|dining|street food|eat|culinary|brunch)\b/,
-      nature: /\b(nature|hiking|waterfalls?|jungle|beach|beaches|surf|surfing|ocean|scenic)\b/,
-      culture: /\b(culture|temples?|museums?|history|local|markets?|architecture)\b/,
+      nature: /\b(nature|hiking|waterfalls?|jungle|beach(?! clubs?\b)|beaches|surf|surfing|ocean|scenic)\b/,
+      culture: /\b(culture|temples?|museums?|history|local|markets?|architecture|live music)\b/,
       wellness: /\b(wellness|spa|yoga|retreat|relax|chill|slow)\b/,
       shopping: /\b(shopping|boutiques?|vintage|markets?)\b/,
     });
@@ -381,6 +395,9 @@ const travelDomain: DomainDefinition = {
 
     const preferences: PreferenceValues = {};
     if (interests.length > 0) preferences.interests = interests;
+    if (/\blive music\b/.test(normalized)) preferences.liveMusic = true;
+    if (/\b(relaxed|slow pace|unhurried)\b/.test(normalized)) preferences.pace = "relaxed";
+    if (/\b(packed|fast-paced|busy itinerary)\b/.test(normalized)) preferences.pace = "packed";
 
     return {
       constraints,
@@ -474,6 +491,8 @@ const travelDomain: DomainDefinition = {
     const destLower = dest.toLowerCase();
     const interests = stringArrayValue(merged, "interests");
     const duration = numberValue(merged, "durationDays");
+    const companions = stringValue(merged, "companions");
+    const party = companions === "friends" ? " with friends" : companions === "family" ? " for families" : "";
 
     const tasks: DiscoveryTask[] = [
       {
@@ -482,7 +501,7 @@ const travelDomain: DomainDefinition = {
         objective: `Compare real neighborhoods, hotels, and villas in ${dest} from creator walkthroughs.`,
         queries: [
           { strategy: "caption", text: `where to stay ${destLower}` },
-          { strategy: "visual", text: `boutique hotel room and neighborhood street view in ${dest}` },
+          { strategy: "visual", text: `places to stay in ${dest}${party}${merged.accommodationBudgetText ? ` within ${merged.accommodationBudgetText}` : ""}` },
         ],
       },
     ];
@@ -507,7 +526,7 @@ const travelDomain: DomainDefinition = {
         queries: [
           { strategy: "caption", text: `${destLower} beach club` },
           { strategy: "caption", text: `${destLower} nightlife` },
-          { strategy: "visual", text: `sunset beach club pool and rooftop bar atmosphere in ${dest}` },
+          { strategy: "visual", text: `sunset beach club pool and rooftop bar atmosphere in ${dest}${party}` },
         ],
       });
     }
@@ -531,7 +550,7 @@ const travelDomain: DomainDefinition = {
         objective: `See real creator day-by-day pacing and favorite experiences in ${dest}.`,
         queries: [
           { strategy: "caption", text: `${destLower} itinerary` },
-          { strategy: "visual", text: `traveler exploring local streets markets and landmarks in ${dest}` },
+          { strategy: "visual", text: merged.liveMusic ? `local live music performances and cultural venues in ${dest}` : `traveler exploring local streets markets and landmarks in ${dest}` },
         ],
       });
     }
@@ -612,7 +631,8 @@ const interiorDesignDomain: DomainDefinition = {
 
     const aesthetics = extractMatchedList(normalized, {
       japandi: /\bjapandi\b/,
-      minimalist: /\b(minimal|minimalist|clean)\b/,
+      warm_minimalism: /\bwarm[- ]minimal(?:ism|ist)?\b/,
+      minimalist: /\b(minimal|minimalist|minimalism|clean)\b/,
       scandinavian: /\b(scandi|scandinavian|nordic)\b/,
       mid_century: /\b(mid[- ]?century|mcm)\b/,
       warm_modern: /\b(warm modern|organic modern|cozy modern|earthy)\b/,
@@ -637,6 +657,7 @@ const interiorDesignDomain: DomainDefinition = {
 
     const preferences: PreferenceValues = {};
     if (aesthetics.length > 0) preferences.aesthetics = aesthetics;
+    if (/\bnatural materials\b/.test(normalized)) preferences.materials = ["natural materials"];
 
     const styleLabel = aesthetics.length > 0 ? titleCase(aesthetics[0].replace(/_/g, " ")) : "apartment";
     return {
@@ -670,6 +691,7 @@ const interiorDesignDomain: DomainDefinition = {
         options: [
           { value: "japandi", label: "Japandi" },
           { value: "warm_modern", label: "Warm / Organic Modern" },
+          { value: "warm_minimalism", label: "Warm minimalism" },
           { value: "scandinavian", label: "Scandinavian" },
           { value: "minimalist", label: "Minimalist" },
           { value: "mid_century", label: "Mid-Century Modern" },
@@ -739,6 +761,11 @@ const interiorDesignDomain: DomainDefinition = {
     const room = (stringValue(merged, "room") ?? "apartment").replace(/_/g, " ");
     const isSmall = stringValue(merged, "spaceConstraint") === "small_space";
     const isRenter = merged.renterFriendly === true;
+    const keepItems = stringArrayValue(merged, "exclusions").flatMap((constraint) => {
+      const item = constraint.match(/^without replacing (?:(?:my|our|the|an?)\s+)?(.+)$/i)?.[1];
+      return item ? [item] : [];
+    });
+    const around = keepItems.length ? ` around an ${keepItems.join(" and ")}` : "";
 
     const tasks: DiscoveryTask[] = [
       {
@@ -748,16 +775,16 @@ const interiorDesignDomain: DomainDefinition = {
         queries: [
           { strategy: "caption", text: `${style} apartment` },
           { strategy: "caption", text: `${style} ${room} makeover` },
-          { strategy: "visual", text: `warm ${style} ${room} interior with natural wood and neutral textiles` },
+          { strategy: "visual", text: `${style} ${room} interior with natural wood and neutral textiles${around}` },
         ],
       },
       {
         id: `design-materials-${slugify(style)}`,
-        label: `Natural materials & key furniture pieces`,
-        objective: `Find signature ${style} furniture silhouettes, wood tones, textiles, and tactile materials.`,
+        label: keepItems.length ? "Natural materials & existing furniture" : "Natural materials & key furniture pieces",
+        objective: `Find ${style} wood tones, textiles, and tactile materials that work in a ${room}${around}.`,
         queries: [
-          { strategy: "caption", text: `${style} furniture` },
-          { strategy: "visual", text: `oak wood furniture linen sofa ceramic accents and woven rug in ${style} room` },
+          { strategy: "caption", text: keepItems.length ? `${style} natural materials` : `${style} furniture` },
+          { strategy: "visual", text: keepItems.length ? `natural materials, ceramic accents and woven rug in a ${style} ${room}${around}` : `oak wood furniture linen sofa ceramic accents and woven rug in ${style} room` },
         ],
       },
       {
@@ -844,7 +871,7 @@ const experienceDomain: DomainDefinition = {
 
     const vibe = extractMatchedList(normalized, {
       romantic: /\b(romantic|intimate|candlelit|cozy|unforgettable)\b/,
-      playful: /\b(fun|playful|games?|activity|interactive|creative|quirky)\b/,
+      playful: /\b(fun|playful|games?|activity|interactive|creative|quirky|unusual|unexpected)\b/,
       foodie: /\b(food|dinner|tasting|wine|cocktail|speakeasy|dessert)\b/,
       outdoors: /\b(sunset|picnic|rooftop|walk|outdoors?|stargazing|beach)\b/,
       artsy: /\b(art|jazz|live music|gallery|museum|vinyl|theater)\b/,
@@ -854,6 +881,7 @@ const experienceDomain: DomainDefinition = {
     const constraints: PreferenceValues = { occasion };
     if (budget) constraints.budget = budget;
     if (city) constraints.city = city;
+    if (vibe.includes("at_home")) constraints.setting = "at_home";
 
     const preferences: PreferenceValues = {};
     if (vibe.length > 0) preferences.vibe = vibe;
@@ -950,6 +978,8 @@ const experienceDomain: DomainDefinition = {
     const citySuffix = city ? ` ${city.toLowerCase()}` : "";
     const vibes = stringArrayValue(merged, "vibe");
     const atHome = stringValue(merged, "setting") === "at_home" || vibes.includes("at_home");
+    const diningExcluded = stringArrayValue(merged, "exclusions")
+      .some((exclusion) => /\b(restaurants?|dinner|dining)\b/i.test(exclusion));
 
     const tasks: DiscoveryTask[] = [
       {
@@ -957,10 +987,12 @@ const experienceDomain: DomainDefinition = {
         label: `Memorable ${occasion} concepts`,
         objective: `Discover creative, non-cliché ${occasion} ideas shared by real people.`,
         queries: [
-          { strategy: "caption", text: `${occasion} ideas${citySuffix}` },
+          { strategy: "caption", text: diningExcluded ? `${occasion} activities${citySuffix}` : `${occasion} ideas${citySuffix}` },
           {
             strategy: "visual",
-            text: atHome
+            text: diningExcluded
+              ? `unusual ${occasion} activities like pottery, immersive art or stargazing${citySuffix}`
+              : atHome
               ? `candlelit table setup vinyl records homemade dinner cozy apartment evening`
               : `couple enjoying intimate candlelit dinner and rooftop evening view`,
           },
@@ -972,10 +1004,10 @@ const experienceDomain: DomainDefinition = {
         objective: `Find hands-on experiences like pottery, jazz lounges, cooking together, or sunset picnics.`,
         queries: [
           { strategy: "caption", text: `unique ${occasion}${citySuffix}` },
-          { strategy: "visual", text: `creative evening activity pottery class live jazz bar or sunset picnic` },
+          { strategy: "visual", text: `creative evening activity pottery class live jazz or sunset picnic${citySuffix}` },
         ],
       },
-      {
+      ...(diningExcluded ? [] : [{
         id: `exp-food-drinks-${slugify(occasion)}`,
         label: `Dining, cocktails & dessert stops`,
         objective: `Surface standout dining spots, hidden speakeasies, or elevated home menus.`,
@@ -983,7 +1015,7 @@ const experienceDomain: DomainDefinition = {
           { strategy: "caption", text: atHome ? `date night dinner recipe` : `hidden speakeasy cocktail bar${citySuffix}` },
           { strategy: "visual", text: `craft cocktails plated dinner dessert at intimate moody restaurant` },
         ],
-      },
+      }] satisfies DiscoveryTask[]),
       {
         id: `exp-details-${slugify(occasion)}`,
         label: `Thoughtful touches & pacing tips`,
@@ -1033,6 +1065,7 @@ const fashionDomain: DomainDefinition = {
   extract(rawIntent, normalized) {
     const budget = extractBudget(normalized);
     const styles = extractMatchedList(normalized, {
+      contemporary: /\b(contemporary|modern)\b/,
       minimalist: /\b(minimal|minimalist|capsule|clean|quiet luxury|old money)\b/,
       streetwear: /\b(streetwear|oversized|urban|sneakers|skate)\b/,
       smart_casual: /\b(smart casual|tailored|classic|elevated|chic|workwear)\b/,
@@ -1050,6 +1083,15 @@ const fashionDomain: DomainDefinition = {
     const constraints: PreferenceValues = {};
     if (budget) constraints.budget = budget;
     if (occasion) constraints.occasion = occasion;
+    const climatePlace = rawIntent.match(/\b([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})['’]s\s+(?:climate|weather)\b/u)?.[1]
+      ?? (/\b(climate|weather)\b/.test(normalized) ? extractDestination(rawIntent) : undefined);
+    if (climatePlace) constraints.city = climatePlace;
+    const warm = /\b(hot|warm|humid|tropical|summer)\b/.test(normalized);
+    const cool = /\b(cold|cool|winter)\b/.test(normalized);
+    if (warm || cool) constraints.season = warm && cool ? "all_season" : warm ? "warm" : "cool";
+    const audience = /\b(menswear|men['’]s|for men)\b/.test(normalized) ? "menswear"
+      : /\b(womenswear|women['’]s|for women)\b/.test(normalized) ? "womenswear" : undefined;
+    if (audience) constraints.targetAudience = audience;
 
     const preferences: PreferenceValues = {};
     if (styles.length > 0) preferences.style = styles;
@@ -1059,7 +1101,7 @@ const fashionDomain: DomainDefinition = {
       preferences,
       subject: styles.length > 0 ? `${titleCase(styles[0].replace(/_/g, " "))} wardrobe` : "personal style",
       keywords: tokenizeMeaningful(rawIntent),
-      context: "personal style & wardrobe curation",
+      context: climatePlace ? `Wardrobe for ${climatePlace}'s climate` : "personal style & wardrobe curation",
     };
   },
   buildPreferenceSchema() {
@@ -1070,6 +1112,7 @@ const fashionDomain: DomainDefinition = {
           label: "Style direction",
           type: "multi_select",
           options: [
+            { value: "contemporary", label: "Contemporary" },
             { value: "minimalist", label: "Clean / Quiet Luxury" },
             { value: "smart_casual", label: "Smart Casual & Tailored" },
             { value: "streetwear", label: "Streetwear & Relaxed" },
@@ -1091,7 +1134,7 @@ const fashionDomain: DomainDefinition = {
         { id: "budget", label: "Budget level", type: "select", options: BUDGET_OPTIONS },
         {
           id: "season",
-          label: "Climate / season",
+          label: "Season",
           type: "select",
           options: [
             { value: "all_season", label: "Year-round layers" },
@@ -1127,23 +1170,28 @@ const fashionDomain: DomainDefinition = {
   },
   buildDiscoveryTasks(_rawIntent, _extracted, merged) {
     const style = (stringArrayValue(merged, "style")[0] ?? "minimalist").replace(/_/g, " ");
+    const audience = stringValue(merged, "targetAudience");
+    const city = stringValue(merged, "city")?.toLowerCase();
+    const season = stringValue(merged, "season");
+    const climate = season === "warm" ? " for hot weather" : season === "cool" ? " for cold weather" : city ? ` for ${city}'s climate` : "";
+    const look = [style, audience].filter(Boolean).join(" ");
     return [
       {
         id: `fashion-silhouettes-${slugify(style)}`,
         label: `Core ${titleCase(style)} silhouettes & proportions`,
         objective: `Study real outfit proportions, fits, and styling formulas for ${style} looks.`,
         queries: [
-          { strategy: "caption", text: `${style} outfit ideas` },
-          { strategy: "visual", text: `full body street style ${style} outfit proportions layered coat trousers` },
+          { strategy: "caption", text: `${look} outfit ideas${city ? ` ${city}` : ""}` },
+          { strategy: "visual", text: `full body street style ${look} outfit proportions${climate}` },
         ],
       },
       {
         id: `fashion-essentials-${slugify(style)}`,
-        label: `Capsule wardrobe essentials`,
+        label: city ? `Wardrobe essentials for ${merged.city}'s climate` : "Capsule wardrobe essentials",
         objective: `Identify versatile staple pieces creators wear repeatedly.`,
         queries: [
-          { strategy: "caption", text: `capsule wardrobe essentials` },
-          { strategy: "visual", text: `organized neutral capsule wardrobe rack knitwear denim loafers` },
+          { strategy: "caption", text: audience ? `${audience} wardrobe essentials` : "capsule wardrobe essentials" },
+          { strategy: "visual", text: `versatile ${look} capsule wardrobe fabrics and staples${climate}` },
         ],
       },
       {
@@ -1158,6 +1206,8 @@ const fashionDomain: DomainDefinition = {
     ];
   },
 };
+
+const COOKING_DISHES = /\b(ramen|sushi|pasta|sourdough|dumplings?|tacos?|curr(?:y|ies)|risotto|biryani|pho|kimchi|paella|gnocchi)\b/i;
 
 const foodCookingDomain: DomainDefinition = {
   id: "food_cooking",
@@ -1211,6 +1261,9 @@ const foodCookingDomain: DomainDefinition = {
       "vietnamese",
     ];
     const cuisine = cuisines.find((c) => new RegExp(`\\b${c}\\b`).test(normalized));
+    const dish = normalized.match(COOKING_DISHES)?.[0];
+    const atHome = /\b(at home|homemade|home cooking)\b/.test(normalized);
+    const authentic = /\b(authentic|traditional)\b/.test(normalized);
     const skillLevel = /\b(beginner|never cooked|basics|scratch|start)\b/.test(normalized)
       ? "beginner"
       : /\b(intermediate|improve|level up)\b/.test(normalized)
@@ -1229,13 +1282,19 @@ const foodCookingDomain: DomainDefinition = {
     if (cuisine) constraints.cuisine = titleCase(cuisine);
     if (skillLevel) constraints.skillLevel = skillLevel;
     if (dietary.length > 0) constraints.dietary = dietary;
+    if (dish) constraints.dish = dish;
+    if (atHome) constraints.setting = "at_home";
+    const time = normalized.match(/\b(\d+)\s*(?:minutes?|mins?)\b/)?.[1];
+    if (time) constraints.availableTime = Number(time) <= 30 ? "30m" : Number(time) <= 60 ? "60m" : "weekend";
+    const focus = [cuisine ? titleCase(cuisine) : undefined, dish].filter(Boolean).join(" ");
+    const preferences: PreferenceValues = authentic ? { authenticity: "authentic" } : {};
 
     return {
       constraints,
-      preferences: {},
-      subject: cuisine ? `${titleCase(cuisine)} cooking` : "cooking",
+      preferences,
+      subject: focus || "cooking",
       keywords: tokenizeMeaningful(rawIntent),
-      context: `${cuisine ? `${titleCase(cuisine)} ` : ""}culinary learning journey`,
+      context: dish ? `Learn to make ${focus}${atHome ? " at home" : ""}` : `${cuisine ? `${titleCase(cuisine)} ` : ""}culinary learning journey`,
     };
   },
   buildPreferenceSchema() {
@@ -1304,7 +1363,10 @@ const foodCookingDomain: DomainDefinition = {
     return clarifications.slice(0, 2);
   },
   buildDiscoveryTasks(_rawIntent, extracted, merged) {
-    const cuisine = (stringValue(merged, "cuisine") ?? extracted.subject).toLowerCase();
+    const dish = stringValue(merged, "dish");
+    const cuisine = ([stringValue(merged, "cuisine"), dish].filter(Boolean).join(" ") || extracted.subject).toLowerCase();
+    const home = merged.setting === "at_home" ? " at home" : "";
+    const authentic = merged.authenticity === "authentic" ? "authentic " : "";
     return [
       {
         id: `cooking-foundations-${slugify(cuisine)}`,
@@ -1312,16 +1374,16 @@ const foodCookingDomain: DomainDefinition = {
         objective: `Learn core knife work, heat control, sauces, and pantry staples from real chefs.`,
         queries: [
           { strategy: "caption", text: `${cuisine} basics` },
-          { strategy: "visual", text: `chef demonstrating fresh ${cuisine} cooking technique pan sauce in kitchen` },
+          { strategy: "visual", text: `creator demonstrating techniques and ingredients for ${authentic}${cuisine}${home}` },
         ],
       },
       {
         id: `cooking-signature-${slugify(cuisine)}`,
-        label: `Signature dishes to master first`,
+        label: dish ? `${titleCase(cuisine)} step by step` : "Signature dishes to master first",
         objective: `Find step-by-step approachable dishes that build confidence quickly.`,
         queries: [
-          { strategy: "caption", text: `easy ${cuisine} recipe` },
-          { strategy: "visual", text: `plated homemade ${cuisine} dish step by step kitchen counter` },
+          { strategy: "caption", text: `${authentic || "easy "}${cuisine} recipe` },
+          { strategy: "visual", text: `step by step recipe for ${authentic}${cuisine}${home}` },
         ],
       },
       {
@@ -1911,13 +1973,15 @@ export function scoreDomainMatch(domain: DomainDefinition, normalized: string, t
 }
 
 export function classifyDomain(rawIntent: string): { domain: DomainDefinition; score: number } {
-  const normalized = rawIntent.toLowerCase();
-  const tokens = new Set(tokenizeMeaningful(rawIntent));
+  const normalized = rawIntent.toLowerCase().replace(/(?<=[a-z])-(?=[a-z])/g, " ");
+  const tokens = new Set(tokenizeMeaningful(normalized));
   let best: DomainDefinition = FALLBACK_DOMAIN;
   let bestScore = 0;
 
   for (const domain of BUILTIN_DOMAINS) {
-    const score = scoreDomainMatch(domain, normalized, tokens);
+    const cookingDish = domain === foodCookingDomain && COOKING_DISHES.test(normalized)
+      && /\b(make|prepare|cook|cooking|bake|baking|recipe)\b/.test(normalized);
+    const score = scoreDomainMatch(domain, normalized, tokens) + (cookingDish ? 4.5 : 0);
     if (score > bestScore) {
       bestScore = score;
       best = domain;

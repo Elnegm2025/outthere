@@ -9,15 +9,21 @@ import type {
 import {
   BUILTIN_DOMAINS,
   classifyDomain,
+  extractMoneyConstraints,
   FALLBACK_DOMAIN,
   normalizeAnswerValue,
   type DomainDefinition,
 } from "./domains";
+import { hasPreferenceValue } from "./values";
 
 const CONSTRAINT_KEYS = new Set([
   "destination",
   "durationDays",
   "budget",
+  "budgetText",
+  "accommodationBudget",
+  "accommodationBudgetText",
+  "exclusions",
   "companions",
   "room",
   "spaceConstraint",
@@ -27,6 +33,7 @@ const CONSTRAINT_KEYS = new Set([
   "city",
   "season",
   "cuisine",
+  "dish",
   "skillLevel",
   "dietary",
   "availableTime",
@@ -43,7 +50,7 @@ const CONSTRAINT_KEYS = new Set([
 function formatGoal(rawIntent: string): string {
   const cleaned = rawIntent
     .trim()
-    .replace(/^(?:i\s+want\s+to|i'd\s+like\s+to|i\s+would\s+like\s+to|help\s+me\s+(?:to\s+)?|looking\s+to|trying\s+to|plan\s+to)\s+/i, "")
+    .replace(/^(?:i\s+want\s+to|i\s+need|i'd\s+like\s+to|i\s+would\s+like\s+to|help\s+me\s+(?:to\s+)?|looking\s+to|trying\s+to|plan\s+to)\s+/i, "")
     .replace(/[.!?\s]+$/, "")
     .trim();
 
@@ -106,19 +113,42 @@ export function interpretIntentSync(
   request: IntentRequest,
   extraDomains: DomainDefinition[] = [],
 ): IntentResult {
+  return interpretRequest(request, extraDomains);
+}
+
+function interpretRequest(
+  request: IntentRequest,
+  extraDomains: DomainDefinition[],
+  previousDomain?: DomainDefinition,
+): IntentResult {
   const rawIntent = request.rawIntent.trim();
   if (!rawIntent) {
     throw new Error("rawIntent must be a non-empty string.");
   }
 
-  const normalized = rawIntent.toLowerCase();
+  const exclusions = [...rawIntent.matchAll(
+    /\b(?:without|excluding|except(?: for)?|avoid(?:ing)?|that (?:aren['’]t|isn['’]t|are not|is not|don['’]t include))\s+[^,;.!?—]+/gi,
+  )].map(([clause]) => clause.trim());
+  const positiveText = exclusions.reduce((text, clause) => text.replace(clause, ""), rawIntent);
   const classification =
     extraDomains.length > 0
-      ? classifyWithExtras(rawIntent, extraDomains)
-      : classifyDomain(rawIntent);
+      ? classifyWithExtras(positiveText, extraDomains)
+      : classifyDomain(positiveText);
+  return buildIntent(rawIntent, positiveText, exclusions, request.answers,
+    classification.domain === FALLBACK_DOMAIN && previousDomain ? { domain: previousDomain, score: 0 } : classification);
+}
+
+function buildIntent(
+  rawIntent: string, positiveText: string, exclusions: string[], answers: PreferenceValues | undefined,
+  classification: { domain: DomainDefinition; score: number },
+): IntentResult {
   const { domain, score } = classification;
 
-  const extracted = domain.extract(rawIntent, normalized);
+  const extracted = domain.extract(positiveText, positiveText.toLowerCase());
+  const money = extractMoneyConstraints(positiveText);
+  if (money.accommodationBudget && !money.budget) delete extracted.constraints.budget;
+  Object.assign(extracted.constraints, money);
+  if (exclusions.length) extracted.constraints.exclusions = exclusions;
   const baseSchema = domain.buildPreferenceSchema(extracted, {
     ...extracted.constraints,
     ...extracted.preferences,
@@ -127,21 +157,19 @@ export function interpretIntentSync(
   const constraints: PreferenceValues = { ...extracted.constraints };
   const preferences: PreferenceValues = { ...extracted.preferences };
 
-  if (request.answers) {
-    for (const [key, rawValue] of Object.entries(request.answers)) {
+  if (answers) {
+    for (const [key, rawValue] of Object.entries(answers)) {
       if (rawValue === undefined || rawValue === null) continue;
       const coerced = coerceAnswerForControl(key, rawValue, baseSchema.controls);
-      const isEmpty =
-        (typeof coerced === "string" && coerced.length === 0) ||
-        (Array.isArray(coerced) && coerced.length === 0);
-
-      if (isEmpty) {
-        delete constraints[key];
-        delete preferences[key];
-        continue;
+      if ((key === "budget" || key === "accommodationBudget") && coerced !== constraints[key]) {
+        delete constraints[`${key}Text`];
       }
+      const isConstraint = CONSTRAINT_KEYS.has(key) || Object.hasOwn(extracted.constraints, key);
+      delete constraints[key];
+      delete preferences[key];
+      if (!hasPreferenceValue(coerced)) continue;
 
-      if (CONSTRAINT_KEYS.has(key)) {
+      if (isConstraint) {
         constraints[key] = coerced;
       } else {
         preferences[key] = coerced;
@@ -151,21 +179,38 @@ export function interpretIntentSync(
 
   const merged: PreferenceValues = { ...constraints, ...preferences };
   const preferenceSchema = domain.buildPreferenceSchema(extracted, merged);
-  const clarifications = domain.buildClarifications(extracted, merged);
-  const discoveryTasks = domain.buildDiscoveryTasks(rawIntent, extracted, merged);
+  const clarifications = domain.buildClarifications(extracted, merged)
+    .filter(({ id }) => !Object.hasOwn(merged, id) && !(answers && Object.hasOwn(answers, id)));
+  const missingInfo = [...new Set([
+    ...clarifications.map(({ id }) => id),
+    ...preferenceSchema.controls.filter(({ id, required }) => required && !hasPreferenceValue(merged[id])).map(({ id }) => id),
+  ])];
+  const exclusionsNote = Array.isArray(merged.exclusions) ? merged.exclusions.join("; ") : "";
+  const discoveryTasks = domain.buildDiscoveryTasks(rawIntent, extracted, merged).map((task) => exclusionsNote ? {
+    ...task,
+    objective: `${task.objective} Honor exclusions: ${exclusionsNote}.`,
+  } : task);
   const confidence = computeConfidence(domain, score, constraints, preferences, clarifications.length);
 
   const intent: Intent = {
     rawIntent,
     goal: formatGoal(rawIntent),
     domain: domain.id,
-    context: extracted.context,
+    context: [
+      extracted.context,
+      constraints.budgetText ? `Budget: ${constraints.budgetText}` : undefined,
+      constraints.accommodationBudgetText ? `Accommodation budget: ${constraints.accommodationBudgetText}` : undefined,
+      exclusionsNote || undefined,
+    ].filter(Boolean).join(" · ") || undefined,
     constraints,
     preferences,
     discoveryTasks,
     outcomeType: domain.outcomeType,
     confidence,
     clarifications,
+    missingInfo,
+    discoveryCategories: discoveryTasks.map(({ label }) => label),
+    readyForDiscovery: missingInfo.length === 0,
   };
 
   return { intent, preferenceSchema };
@@ -214,34 +259,6 @@ export async function refineIntent(
     ...answers,
   };
 
-  const result = interpretIntentSync({ rawIntent: combinedRaw, answers: mergedAnswers });
-
-  // Preserve the user's original domain if the refinement note is short/modifier-only
-  if (
-    result.intent.domain === FALLBACK_DOMAIN.id &&
-    current.domain !== FALLBACK_DOMAIN.id
-  ) {
-    const existingDomain = BUILTIN_DOMAINS.find((d) => d.id === current.domain);
-    if (existingDomain) {
-      const extracted = existingDomain.extract(combinedRaw, combinedRaw.toLowerCase());
-      const constraints = { ...current.constraints, ...extracted.constraints, ...answers };
-      const preferences = { ...current.preferences, ...extracted.preferences };
-      const merged = { ...constraints, ...preferences };
-      return {
-        intent: {
-          ...current,
-          rawIntent: combinedRaw,
-          goal: formatGoal(combinedRaw),
-          constraints,
-          preferences,
-          discoveryTasks: existingDomain.buildDiscoveryTasks(combinedRaw, extracted, merged),
-          clarifications: existingDomain.buildClarifications(extracted, merged),
-          context: trimmedNote ? `${current.context ?? current.goal} (${trimmedNote})` : current.context,
-        },
-        preferenceSchema: existingDomain.buildPreferenceSchema(extracted, merged),
-      };
-    }
-  }
-
-  return result;
+  return interpretRequest({ rawIntent: combinedRaw, answers: mergedAnswers }, [],
+    BUILTIN_DOMAINS.find(({ id }) => id === current.domain));
 }

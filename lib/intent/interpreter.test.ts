@@ -1,5 +1,137 @@
 import { describe, expect, it } from "vitest";
-import { interpretIntent, refineIntent } from "./interpreter";
+import { interpretIntent, interpretIntentSync, refineIntent } from "./interpreter";
+
+const baliWithBudget = "I want to spend four days in Bali with friends, focused on beach clubs and nightlife, with a budget of AED 5,000.";
+
+describe("custom natural-language intentions", () => {
+  it("identifies the Bali trip's group, budget, and nightlife priorities without re-asking", () => {
+    const { intent } = interpretIntentSync({ rawIntent: baliWithBudget });
+    expect(intent).toMatchObject({
+      goal: expect.stringMatching(/^Spend four days in Bali/),
+      domain: "travel",
+      outcomeType: "itinerary",
+      constraints: { destination: "Bali", durationDays: 4, companions: "friends", budget: "elevated", budgetText: "AED 5,000" },
+      preferences: { interests: ["nightlife"] },
+      context: expect.stringContaining("AED 5,000"),
+      clarifications: [],
+      missingInfo: [],
+      readyForDiscovery: true,
+    });
+    expect(intent.discoveryCategories).toEqual(intent.discoveryTasks.map(({ label }) => label));
+    expect(intent.discoveryCategories).toContain("Nightlife & beach clubs in Bali");
+  });
+
+  it("makes over a living room around the sofa, not around a replacement", () => {
+    const { intent } = interpretIntentSync({
+      rawIntent: "Help me redesign my living room with warm minimalism and natural materials without replacing my existing sofa.",
+    });
+    expect(intent).toMatchObject({
+      domain: "interior_design",
+      outcomeType: "mood_board",
+      constraints: { room: "living_room", exclusions: ["without replacing my existing sofa"] },
+      preferences: { aesthetics: expect.arrayContaining(["warm_minimalism"]), materials: ["natural materials"] },
+    });
+    expect(intent.missingInfo).not.toContain("aesthetics");
+    expect(intent.discoveryTasks.flatMap(({ queries }) => queries).some(({ text }) => /warm minimalism.*existing sofa/.test(text))).toBe(true);
+  });
+
+  it("plans unusual Dubai date-night activities without restaurant searches", () => {
+    const { intent } = interpretIntentSync({
+      rawIntent: "I want to discover unusual date-night experiences in Dubai that aren't restaurants.",
+    });
+    expect(intent).toMatchObject({
+      domain: "experience",
+      outcomeType: "experience_plan",
+      constraints: { city: "Dubai", occasion: "date_night", exclusions: ["that aren't restaurants"] },
+      preferences: { vibe: ["playful"] },
+    });
+    expect(intent.discoveryTasks.flatMap(({ queries }) => queries.map(({ text }) => text)).join(" ")).toMatch(/activities dubai/);
+    expect(intent.discoveryCategories?.join(" ")).not.toMatch(/dining/i);
+  });
+
+  it("builds a home-cooking learning journey for authentic Japanese ramen", () => {
+    const { intent, preferenceSchema } = interpretIntentSync({
+      rawIntent: "I want to learn how to make authentic Japanese ramen at home.",
+    });
+    expect(intent).toMatchObject({
+      domain: "food_cooking",
+      outcomeType: "learning_journey",
+      constraints: { cuisine: "Japanese", dish: "ramen", setting: "at_home" },
+      preferences: { authenticity: "authentic" },
+      missingInfo: ["skillLevel", "availableTime"],
+      readyForDiscovery: false,
+    });
+    expect(preferenceSchema.controls.some(({ id }) => id === "skillLevel")).toBe(true);
+    expect(intent.discoveryTasks.flatMap(({ queries }) => queries.map(({ text }) => text))).toContain("step by step recipe for authentic japanese ramen at home");
+  });
+
+  it("targets contemporary menswear to Dubai's climate without substituting a generic style", () => {
+    const { intent } = interpretIntentSync({
+      rawIntent: "I need inspiration for a contemporary men's wardrobe suitable for Dubai's climate.",
+    });
+    expect(intent).toMatchObject({
+      domain: "fashion",
+      outcomeType: "mood_board",
+      constraints: { city: "Dubai", targetAudience: "menswear" },
+      preferences: { style: ["contemporary"] },
+      context: "Wardrobe for Dubai's climate",
+    });
+    expect(intent.missingInfo).not.toContain("style");
+    expect(intent.discoveryTasks.flatMap(({ queries }) => queries).some(({ text }) => /contemporary menswear.*dubai's climate/.test(text))).toBe(true);
+  });
+
+  it("marks a detailed prompt with hyphenated duration and relaxed pace ready to discover", () => {
+    const { intent } = interpretIntentSync({
+      rawIntent: "Plan a five-day Bali trip for two friends with a total budget of AED 4,000, focused on local food and nightlife at a relaxed pace.",
+    });
+    expect(intent).toMatchObject({
+      constraints: { destination: "Bali", durationDays: 5, companions: "friends", budgetText: "AED 4,000" },
+      preferences: { pace: "relaxed", interests: expect.arrayContaining(["food", "nightlife"]) },
+      clarifications: [],
+      missingInfo: [],
+      readyForDiscovery: true,
+    });
+  });
+
+  it.each([
+    ["900 EUR", "elevated"], ["EUR 900", "elevated"], ["£90", "budget"], ["80 GBP", "budget"],
+    ["100,000 JPY", "moderate"], ["USD 6,500", "luxury"], ["€300.50", "moderate"], ["$150", "budget"],
+  ])("preserves the original %s amount while assigning its discovery budget tier", (amount, tier) => {
+    const { intent } = interpretIntentSync({ rawIntent: `Plan a trip to Ljubljana under ${amount}.` });
+    expect(intent.constraints).toMatchObject({ destination: "Ljubljana", budget: tier, budgetText: amount });
+  });
+
+  it("keeps lodging and total budgets separate", () => {
+    const { intent } = interpretIntentSync({
+      rawIntent: "Plan four days in Lisbon with friends, focused on local food and live music, with a total budget of EUR 900 and 300 EUR for accommodation.",
+    });
+    expect(intent.constraints).toMatchObject({ destination: "Lisbon", durationDays: 4, companions: "friends", budgetText: "EUR 900", accommodationBudgetText: "300 EUR" });
+    expect(intent.clarifications).toEqual([]);
+    expect(intent.discoveryTasks.flatMap(({ queries }) => queries.map(({ text }) => text)).join(" ")).toMatch(/live music.*Lisbon/);
+    const lodgingOnly = interpretIntentSync({ rawIntent: "Plan four days of nightlife in Lisbon with an accommodation budget of EUR 300." });
+    expect(lodgingOnly.intent.constraints.budget).toBeUndefined();
+    expect(lodgingOnly.intent.clarifications.map(({ id }) => id)).toContain("budget");
+  });
+
+  it("preserves other answers when one is changed and does not re-ask an explicitly cleared preference", () => {
+    const answers = { durationDays: 6, budget: "moderate", interests: ["music"] };
+    const { intent } = interpretIntentSync({
+      rawIntent: baliWithBudget,
+      answers: { ...answers, interests: [] },
+    });
+    expect(intent.constraints).toMatchObject({ durationDays: 6, budget: "moderate", companions: "friends" });
+    expect(intent.constraints.budgetText).toBeUndefined();
+    expect(intent.preferences.interests).toBeUndefined();
+    expect(intent.clarifications.map(({ id }) => id)).not.toContain("interests");
+  });
+
+  it("reports missing required information and rejects empty input", () => {
+    const { intent } = interpretIntentSync({ rawIntent: "Plan a trip for the weekend" });
+    expect(intent.missingInfo).toContain("destination");
+    expect(intent.readyForDiscovery).toBe(false);
+    expect(() => interpretIntentSync({ rawIntent: "   " })).toThrow("rawIntent must be a non-empty string.");
+  });
+});
 
 describe("interpretIntent", () => {
   it("produces distinct domains, preference controls, discovery tasks, and outcome types for Bali, Japandi apartment, and date night", async () => {

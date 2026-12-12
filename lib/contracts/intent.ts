@@ -48,4 +48,7 @@ export type Intent = {
   outcomeType: OutcomeType;
   confidence: number;
   clarifications: Clarification[];
+  missingInfo?: string[];
+  discoveryCategories?: string[];
+  readyForDiscovery?: boolean;
 };

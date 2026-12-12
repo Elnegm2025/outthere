@@ -2,6 +2,7 @@
 
 import { ArrowRight, SlidersHorizontal } from "@phosphor-icons/react";
 import type { Intent, PreferenceControl, PreferenceSchema, PreferenceValue, PreferenceValues } from "@/lib/contracts";
+import { dedupePreferenceControls } from "@/components/lib/journey";
 
 function AdaptiveControl({ control, value, change }: {
   control: PreferenceControl; value?: PreferenceValue; change: (value: PreferenceValue | undefined) => void;
@@ -70,7 +71,8 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
   onPreference: (id: string, value: PreferenceValue | undefined) => void; onAnswer: (id: string, value: string) => void;
   onStart: () => void; busy: boolean; error?: string;
 }) {
-  const missingMultiSelect = schema.controls.some((control) => {
+  const { controls, clarifications } = dedupePreferenceControls(schema, intent.clarifications);
+  const missingMultiSelect = controls.some((control) => {
     const value = preferences[control.id];
     return control.required && control.type === "multi_select" && (!Array.isArray(value) || value.length === 0);
   });
@@ -79,7 +81,7 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
       <div className="row"><SlidersHorizontal size={19} className="accent-text" /> <span className="eyebrow">Make it yours</span></div>
       <h2 className="section-heading">Set the direction.</h2>
       {intent.context && <p className="muted">{intent.context}</p>}
-      {intent.clarifications.map((clarification) => (
+      {clarifications.map((clarification) => (
         <fieldset className="stack" key={clarification.id}>
           <legend className="field-label">{clarification.question}</legend>
           <div className="row">
@@ -93,11 +95,11 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
           </div>
         </fieldset>
       ))}
-      {schema.controls.map((control) => (
+      {controls.map((control) => (
         <AdaptiveControl key={control.id} control={control} value={preferences[control.id]}
           change={(value) => onPreference(control.id, value)} />
       ))}
-      {schema.controls.length === 0 && intent.clarifications.length === 0 && <p className="muted">No additional preferences are needed for this search.</p>}
+      {controls.length === 0 && clarifications.length === 0 && <p className="muted">No additional preferences are needed for this search.</p>}
       {error && <p role="alert">{error}</p>}
       <div className="sticky-actions">
         <button className="pill primary" disabled={busy || missingMultiSelect}>{busy ? "Updating direction…" : "Start Discovery"} <ArrowRight size={18} /></button>
