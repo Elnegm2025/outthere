@@ -72,7 +72,11 @@ async function request(path, body, charge) {
     if (reservation && Array.isArray(result.data?.results) && result.data.results.length <= charge.quantity
       && Number.isFinite(result.metadata.timestamp) && Number.isSafeInteger(result.metadata.creditsConsumed)
       && result.metadata.creditsConsumed >= 0 && result.metadata.creditsConsumed <= cost) {
-      await reservation.settle(result.metadata.creditsConsumed);
+      try {
+        await reservation.settle(result.metadata.creditsConsumed);
+      } catch {
+        console.warn("Oriane credit settlement could not be confirmed for request", result.metadata.requestId);
+      }
     }
     return result;
   } finally {
