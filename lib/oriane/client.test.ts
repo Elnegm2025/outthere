@@ -148,6 +148,13 @@ function publicTransport(total = 0, onReserve?: () => void) {
   const leases = new Set<string>();
   const starts = new Map<string, number>();
   const held = new Map<string, number>();
+  let pinnedCeiling = Infinity;
+  const ceilingFor = (script: string, value: string) => {
+    const requested = Number(value);
+    if (!script.includes("redis.call('HSET', ledger, 'ceiling'")) return requested;
+    pinnedCeiling = Math.min(pinnedCeiling, requested);
+    return pinnedCeiling;
+  };
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("KV_REST_API_URL", "https://test.upstash.io");
   vi.stubEnv("KV_REST_API_TOKEN", "test-ledger-token");
@@ -175,7 +182,7 @@ function publicTransport(total = 0, onReserve?: () => void) {
     expect(command).toBe("EVAL");
     if (script.includes("ZCARD")) {
       const [lease, , ceiling, rate, concurrency] = args;
-      if (total >= Number(ceiling)) return Response.json({ result: "credit_ceiling" });
+      if (total >= ceilingFor(script, ceiling)) return Response.json({ result: "credit_ceiling" });
       if (Number(rate) && (starts.get(ipOrLease) ?? 0) >= Number(rate)) return Response.json({ result: "rate_limit" });
       if (leases.size >= Number(concurrency)) return Response.json({ result: "concurrency_limit" });
       leases.add(lease);
@@ -183,7 +190,7 @@ function publicTransport(total = 0, onReserve?: () => void) {
     } else if (script.includes("ZSCORE")) {
       const [, reservation, amount, ceiling] = args;
       expect(leases.has(ipOrLease)).toBe(true);
-      if (total + Number(amount) > Number(ceiling)) return Response.json({ result: "credit_ceiling" });
+      if (total + Number(amount) > ceilingFor(script, ceiling)) return Response.json({ result: "credit_ceiling" });
       total += Number(amount);
       held.set(reservation, Number(amount));
       onReserve?.();
@@ -272,6 +279,22 @@ it("holds the lifetime cap against concurrent public requests and refunds only c
   expect(store.total()).toBe(2940);
   await Promise.all([first.release(), second.release()]);
   expect(store.fetch.mock.calls.filter(([input]) => String(input).includes("/rest/contents/search"))).toHaveLength(1);
+});
+
+it("blocks a writer with an older, higher ceiling after another writer lowers the shared cap", async () => {
+  const store = publicTransport(2940);
+  const higher = discoveryAccess(publicRequest("192.0.2.1"));
+  const client = await higher.getClient();
+  vi.stubEnv("ORIANE_CREDIT_CEILING", "2980");
+  const lower = discoveryAccess(publicRequest("192.0.2.2"));
+  await lower.getClient();
+  store.allowResponse();
+  try {
+    await expect(client.search({ operator: "and" }, 1, "full")).rejects.toThrow("credit_ceiling");
+    expect(store.total()).toBe(2940);
+  } finally {
+    await Promise.all([higher.release(), lower.release()]);
+  }
 });
 
 it("refunds a shared reservation when the deadline expires before a paid request is sent", async () => {
