@@ -28,7 +28,10 @@ export async function runDiscovery(
   tasks: DiscoveryTask[], client?: Oriane, visualContext?: string,
   scope?: ReturnType<typeof discoveryScope>, report?: RetrievalReport, access?: DiscoveryAccess, exclude?: Set<string>,
 ) {
-  return assemble(tasks, await retrieveTasks(tasks, client, { visualContext, scope, report, access, exclude }));
+  return assemble(tasks, await retrieveTasks(tasks, client, {
+    visualContext, scope, report, access, exclude,
+    isSupplemental: ({ id }) => id.startsWith("travel-reality-"),
+  }));
 }
 
 export async function checkReality(request: RealityCheckRequest, client?: Oriane, access?: DiscoveryAccess): Promise<RealityCheckResult> {
@@ -53,7 +56,6 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
     ? { id: entity.id, label: entity.name, objective: entity.name, queries: [{ strategy: "caption" as const, text: entity.name }, { strategy: "visual" as const, text: entity.name }] }
     : plan.tasks.find(({ id }) => id === entity.id);
   if (!task) return none("No evidence query is available for the requested subject.");
-  const candidates = await retrieveTasks([task], client, { exclude: new Set([request.contentId]), minimumCached: 8, scope, access });
   const subject = new Set(terms(entity.name));
   const matchingDetails = (item: Evidence, sourceTextByEvidenceId: Map<string, string>) => {
     const passage = sourceTextByEvidenceId.get(item.id);
@@ -67,23 +69,33 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
   const previous = new Set(analysis.claims.flatMap(({ evidence }) =>
     evidence.flatMap((item) => matchingDetails(item, selected.sourceTextByEvidenceId))));
   const creator = (handle: string) => normalized(handle).replace(/ /g, "");
-  const creators = new Set([creator(source.creator.handle)]);
-  const posts = evaluateSources([task], candidates);
-  const analyses = posts.flatMap(({ analysis: entry, content, sourceTextByEvidenceId }) => {
-    const author = creator(content.creator.handle);
-    if (creators.has(author)) return [];
-    const claims = entry.claims.filter(({ evidence }) => evidence.some((item) =>
-      matchingDetails(item, sourceTextByEvidenceId).filter((word) => !previous.has(word)).length >= 4));
-    if (!claims.length) return [];
-    creators.add(author);
-    return [{ ...entry, claims }];
-  }).slice(0, 3);
-  if (!analyses.length) return none(`No independently attributable post with meaningfully different evidence was found for “${entity.name}”.`);
-  const content = posts.map(({ content }) => content).filter((post) => analyses.some(({ contentId }) => post.id === contentId));
-  return {
-    status: "compared",
-    summary: `These creators contribute different details about “${entity.name}”. The available evidence does not establish opposing views or independently verify their claims.`,
-    content, analyses, clusters: clusterContent(analyses),
-    claims: analyses.flatMap(({ claims }) => claims),
+  const compare = (candidates: Source[]): RealityCheckResult | undefined => {
+    const creators = new Set([creator(source.creator.handle)]);
+    const posts = evaluateSources([task], candidates);
+    const analyses = posts.flatMap(({ analysis: entry, content, sourceTextByEvidenceId }) => {
+      const author = creator(content.creator.handle);
+      if (creators.has(author)) return [];
+      const claims = entry.claims.filter(({ evidence }) => evidence.some((item) =>
+        matchingDetails(item, sourceTextByEvidenceId).filter((word) => !previous.has(word)).length >= 4));
+      if (!claims.length) return [];
+      creators.add(author);
+      return [{ ...entry, claims }];
+    }).slice(0, 3);
+    if (!analyses.length) return;
+    const content = posts.map(({ content }) => content).filter((post) => analyses.some(({ contentId }) => post.id === contentId));
+    return {
+      status: "compared",
+      summary: `These creators contribute different details about “${entity.name}”. The available evidence does not establish opposing views or independently verify their claims.`,
+      content, analyses, clusters: clusterContent(analyses),
+      claims: analyses.flatMap(({ claims }) => claims),
+    };
   };
+  const retrieval = { exclude: new Set([request.contentId]), minimumCached: 8, scope };
+  const cached = compare(await retrieveTasks([task], undefined, retrieval));
+  if (cached) return cached;
+  if (client || access?.enabled) {
+    const expanded = compare(await retrieveTasks([task], client, { ...retrieval, access }));
+    if (expanded) return expanded;
+  }
+  return none(`No independently attributable post with meaningfully different evidence was found for “${entity.name}”.`);
 }

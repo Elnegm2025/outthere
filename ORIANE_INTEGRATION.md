@@ -30,16 +30,16 @@ Provision a dedicated **Upstash Redis free-tier database from the Vercel Marketp
 | --- | --- |
 | `ORIANE_LIVE_ENABLED` | Leave unset until approved; exact `true` enables live mode when the shared store is configured. |
 | `ORIANE_API_KEY` | Server-only Oriane workspace credential. |
-| `ORIANE_CREDIT_CEILING` | `3000` total credits for the lifetime of the shared public ledger. |
+| `ORIANE_CREDIT_CEILING` | `6000` total credits for the lifetime of the shared public ledger. |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Server-only Upstash HTTPS REST URL and write token from Marketplace. `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are accepted aliases. |
-| `ORIANE_REDIS_PREFIX` | Optional, defaults to `outthere:oriane:v1`. Keep identical in any preview and production deployments sharing the 3,000-credit budget. |
+| `ORIANE_REDIS_PREFIX` | Optional, defaults to `outthere:oriane:v1`. Keep identical in any preview and production deployments sharing the 6,000-credit budget. |
 | `ORIANE_REQUEST_CREDITS` | Optional, defaults to 212 public credits per request; positive integer below 3,000. |
 | `ORIANE_IP_REQUESTS_PER_MINUTE` | Optional, defaults to 3; range 1–60 live starts per minute per IP. Uses Vercel's platform-provided `x-vercel-forwarded-for`, not client credentials. |
 | `ORIANE_GLOBAL_CONCURRENCY` | Optional, defaults to 1; range 1–4 live requests across all instances. |
 
 Initialize the non-expiring ledger hash once from the Upstash console: `HSETNX {outthere:oriane:v1}:ledger total 0` for a **new** ledger only, or substitute the existing total if migrating. Do not delete, expire, evict, rotate or reset that key while the cap applies. Use the same Redis store and prefix for every writer to the shared budget. No access-token header, file ledger or single-process flag is needed on Vercel. Missing configuration, missing ledger and store failure prevent paid calls.
 
-Before enabling any writer, pin the intended cap with `HSETNX {outthere:oriane:v1}:ledger ceiling 3000` if the field does not exist. Otherwise, the first writer initializes it from its environment. Subsequent writers can lower the stored ceiling but cannot raise it by changing their environment.
+Before enabling any writer, pin the intended cap with `HSETNX {outthere:oriane:v1}:ledger ceiling 6000` if the field does not exist. Otherwise, the first writer initializes it from its environment. Subsequent writers can lower the stored ceiling but cannot raise it by changing their environment.
 
 The Redis lease expires after 90 seconds. Before a billable POST, the Lua script verifies its lease and atomically reserves the maximum cost; the same persistent total includes both settled spend and outstanding reservations. A validated Oriane receipt with an integer `creditsConsumed` between zero and the reserved limit settles that reservation once, returning the difference to the ledger. Unknown spend (timeouts, errors or missing/unusable receipts) stays reserved; no billable retries. The per-request cap remains conservative even after a refund. The API exposes `liveAvailability: { reason, message }` when live work is limited, and returns relevant cached evidence or an honest empty collection instead.
 
