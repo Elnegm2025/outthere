@@ -321,7 +321,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                 <button type="button" className="pill" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={17} /> {busy ? "Loading preferences…" : "Edit preferences"}</button>
               </div>
               {tab === "discovery" ? <>
-                {liveAvailability && <p className="panel" role="status">{liveAvailability.message}</p>}
+                {liveAvailability && <p className="panel discovery-notice" role="status">{liveAvailability.message}</p>}
                 <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
                   feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)}

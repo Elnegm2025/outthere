@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { DiscoveryStage } from "@/lib/contracts";
 import { DiscoveryProgress } from "./DiscoveryProgress";
-import type { DiscoveryStage } from "./DiscoveryProgress";
 
 const plan = { tasks: [{ id: "test", label: "Planned task", objective: "Search one topic", queries: [] }] };
 const timestamps = { startedAt: "2026-01-01T00:00:00.000Z", finishedAt: "2026-01-01T00:00:01.200Z" };

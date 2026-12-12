@@ -64,6 +64,7 @@
 .search-task { border-top: 1px solid var(--line); padding-top: .85rem; gap: .6rem; }
 .search-task ul { gap: .4rem; }
 .discovery-progress { max-width: 52rem; }
+.discovery-notice { border-inline-start: 3px solid var(--theme-accent); font-size: .85rem; }
 .discovery-stages { gap: .55rem; }
 .discovery-stage { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: .7rem; padding: .8rem; background: var(--ink); border-radius: .75rem; border: 1px solid var(--line); }
 .discovery-stage h3 { color: var(--paper); font-weight: 700; }

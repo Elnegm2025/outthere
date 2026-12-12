@@ -165,7 +165,7 @@ export function VerticalDiscoveryViewer({ content, analysis, savedIds, error, fe
 
   const progress = plan && (
     <details className="executed-plan" open={planOpen} onToggle={(event) => setPlanOpen(event.currentTarget.open)}>
-      <summary>{stages?.length ? "How discovery worked" : "See the discovery plan"}</summary>
+      <summary>{current && stages?.length ? "How discovery worked" : "See the discovery plan"}</summary>
       <DiscoveryProgress plan={plan} pending={false} stages={stages} />
     </details>
   );
