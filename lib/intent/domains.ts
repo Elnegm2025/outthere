@@ -169,9 +169,12 @@ export function extractMoneyConstraints(text: string): PreferenceValues {
     const before = text.slice(previous ? previous.index + previous[0].length : 0, match.index)
       .split(/[,;.!?]|\band\b/i).at(-1) ?? "";
     const after = text.slice(match.index + budgetText.length, matches[index + 1]?.index);
-    const lodging = /\b(?:accommodation|lodging|hotels?)\s*(?:budget|cost|allowance)?\s*(?:of|is|under|up to|:)?\s*$/i.test(before)
-      || /^\s*(?:for|on)\s+(?:the\s+)?(?:accommodation|lodging|hotels?)\b/i.test(after);
-    const key = lodging ? "accommodationBudget" : "budget";
+    const lodging = /\b(?:accommodation|lodging|hotels?)\s*(?:budget|costs?|allowance|rate)?\s*(?:of|is|are|at|under|up to|:)?\s*$/i.test(before)
+      || /^\s*(?:for|on)\s+(?:(?:an?|the)\s+)?(?:accommodation|lodging|hotels?)\b/i.test(after)
+      || /^\s*(?:per\s+night\b|\/\s*night\b|nightly\b)/i.test(after);
+    const flight = /\b(?:flights?|airfare|plane tickets?)\s*(?:budget|costs?|allowance|price)?\s*(?:of|is|are|at|under|up to|:)?\s*$/i.test(before)
+      || /^\s*(?:for|on)\s+(?:(?:an?|the)\s+)?(?:flights?|airfare|plane tickets?)\b/i.test(after);
+    const key = lodging ? "accommodationBudget" : flight ? "flightBudget" : "budget";
     constraints[key] = amount <= 150 ? "budget" : amount <= 800 ? "moderate" : amount <= 2500 ? "elevated" : "luxury";
     constraints[`${key}Text`] = budgetText;
   }

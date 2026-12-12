@@ -23,6 +23,8 @@ const CONSTRAINT_KEYS = new Set([
   "budgetText",
   "accommodationBudget",
   "accommodationBudgetText",
+  "flightBudget",
+  "flightBudgetText",
   "exclusions",
   "companions",
   "room",
@@ -154,7 +156,7 @@ function buildIntent(
 
   const extracted = domain.extract(positiveText, positiveText.toLowerCase());
   const money = extractMoneyConstraints(positiveText);
-  if (money.accommodationBudget && !money.budget) delete extracted.constraints.budget;
+  if ((money.accommodationBudget || money.flightBudget) && !money.budget) delete extracted.constraints.budget;
   Object.assign(extracted.constraints, money);
   if (exclusions.length) extracted.constraints.exclusions = exclusions;
   extracted.constraints = boundExtractedValues(extracted.constraints);
@@ -171,7 +173,7 @@ function buildIntent(
     for (const [key, rawValue] of Object.entries(answers)) {
       if (rawValue === undefined || rawValue === null) continue;
       const coerced = coerceAnswerForControl(key, rawValue, baseSchema.controls);
-      if ((key === "budget" || key === "accommodationBudget") && coerced !== constraints[key]) {
+      if ((key === "budget" || key === "accommodationBudget" || key === "flightBudget") && coerced !== constraints[key]) {
         delete constraints[`${key}Text`];
       }
       const isConstraint = CONSTRAINT_KEYS.has(key) || Object.hasOwn(extracted.constraints, key);

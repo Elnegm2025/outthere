@@ -143,6 +143,24 @@ describe("custom natural-language intentions", () => {
     expect(lodgingOnly.intent.clarifications.map(({ id }) => id)).toContain("budget");
   });
 
+  it.each([
+    "Plan five days in Bali with a total budget of AED 4,000, flights cost AED 800 and AED 300 per night for a hotel.",
+    "Plan five days in Bali for AED 300 per night for a hotel and AED 800 for flights, with an overall budget of AED 4,000.",
+  ])("does not use airfare or nightly rates as the total budget in %s", (rawIntent) => {
+    expect(interpretIntentSync({ rawIntent }).intent.constraints).toMatchObject({
+      budget: "elevated",
+      budgetText: "AED 4,000",
+      accommodationBudgetText: "AED 300",
+      flightBudgetText: "AED 800",
+    });
+  });
+
+  it("does not infer a total budget from flight prices alone", () => {
+    const { intent } = interpretIntentSync({ rawIntent: "Plan a five-day Bali trip with a flight budget of USD 700." });
+    expect(intent.constraints.flightBudgetText).toBe("USD 700");
+    expect(intent.constraints.budget).toBeUndefined();
+  });
+
   it("preserves other answers when one is changed and does not re-ask an explicitly cleared preference", () => {
     const answers = { durationDays: 6, budget: "moderate", interests: ["music"] };
     const { intent } = interpretIntentSync({
