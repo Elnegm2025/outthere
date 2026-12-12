@@ -80,7 +80,7 @@
 .discovery-layout { display: grid; grid-template-areas: "media" "actions" "context"; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .75rem; min-width: 0; }
 .discovery-layout[data-playing="true"] { grid-template-areas: "media" "attribution" "actions" "context"; }
 .viewer-layout { grid-area: media; position: relative; }
-.vertical-player { position: relative; isolation: isolate; width: 100%; height: clamp(25rem, 60dvh, 37rem); border: 1px solid var(--line); border-radius: .9rem; overflow: hidden; background: var(--ink); touch-action: pan-y; }
+.vertical-player { position: relative; isolation: isolate; width: 100%; height: clamp(25rem, 60dvh, 37rem); border: 1px solid var(--line); border-radius: .9rem; overflow: hidden; background: var(--ink); touch-action: pan-y pinch-zoom; }
 .vertical-player[data-playing="true"] { touch-action: auto; }
 .vertical-player img { object-fit: cover; }
 .vertical-player iframe { position: absolute; width: 100%; height: 100%; border: 0; }
