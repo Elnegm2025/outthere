@@ -11,10 +11,10 @@ const log = (entry) => {
   console.log(JSON.stringify(entry));
 };
 let reserved = 56; // Live contract verification documented in ORIANE_INTEGRATION.md.
-if (existsSync(ledger)) {
-  for (const line of readFileSync(ledger, "utf8").split("\n").filter(Boolean)) {
-    reserved += JSON.parse(line).reserved ?? 0;
-  }
+if (!existsSync(ledger)) log({ baseline: 2152 });
+for (const line of readFileSync(ledger, "utf8").split("\n").filter(Boolean)) {
+  const entry = JSON.parse(line);
+  reserved = entry.baseline ?? reserved + (entry.reserved ?? 0);
 }
 const lane = process.argv[3];
 const groups = [

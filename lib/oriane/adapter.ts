@@ -6,8 +6,8 @@ import type { Oriane } from "./client";
 import { publicRow, toSocialContent, type OrianeRow, type Source } from "./content";
 
 const videoFilters = {
-  format: { includes: ["video" as const] },
-  platform: { includes: ["youtube" as const, "tiktok" as const] },
+  format: { includes: ["video" as const], operator: "and" as const },
+  platform: { includes: ["youtube" as const, "tiktok" as const], operator: "and" as const },
 };
 
 function textFor(row: OrianeRow) {
@@ -30,7 +30,12 @@ export function distinct(sources: Source[]) {
     const before = unique.get(key);
     if (!before || (!hasFull(before.row) && hasFull(source.row))) unique.set(key, source);
   }
-  return [...unique.values()];
+  const ids = new Set<string>();
+  return [...unique.values()].filter(({ row }) => {
+    if (ids.has(row.id)) return false;
+    ids.add(row.id);
+    return true;
+  });
 }
 
 export function availableSources() {
@@ -51,7 +56,7 @@ async function captionSearch(client: Oriane, task: DiscoveryTask) {
   return cachedSearch(`caption:${JSON.stringify(values)}`, async () => {
     const result = await client.search({
       operator: "and",
-      filters: { ...videoFilters, caption: { includesExactly: { values, operator: "or" } } },
+      filters: { ...videoFilters, caption: { includesExactly: { values, operator: "or" }, operator: "and" } },
     }, 6);
     return { metadata: result.metadata, data: { results: result.data.results.map(publicRow) } };
   });
@@ -64,7 +69,7 @@ async function visualSearch(client: Oriane, task: DiscoveryTask) {
     const result = await client.textAsset(text);
     const search = await client.search({
       operator: "and",
-      filters: { ...videoFilters, visualSimilarity: { includes: { values: [{ assetId: result.data.id }] } } },
+      filters: { ...videoFilters, visualSimilarity: { includes: { values: [{ assetId: result.data.id }], operator: "or" }, operator: "and" } },
     }, 4, "basic", "visualSimilarity:desc");
     return { metadata: search.metadata, data: { results: search.data.results.map(publicRow) } };
   });
@@ -79,19 +84,20 @@ export async function retrieveTasks(tasks: DiscoveryTask[], client?: Oriane, exc
   const cached = distinct(tasks.flatMap((task) => options(task, pool)));
   if (!client) return cached;
 
-  const missing = tasks.filter((task) => options(task, pool).length < minimumCached).slice(0, 3);
+  const missing = tasks.filter((task) => options(task, pool).length < minimumCached);
   if (!missing.length) return cached;
-  const captions = await Promise.allSettled(missing.map((task) => captionSearch(client, task)));
-  const visualTask = missing.find((task) => task.queries.some(({ strategy }) => strategy === "visual"));
-  const visual = visualTask ? fulfilled(await Promise.allSettled([visualSearch(client, visualTask)])) : [];
-  const baseRows = distinct([...fulfilled(captions), ...visual]).filter((source) => !exclude.has(source.row.id) && toSocialContent(source));
+  const captions = fulfilled(await Promise.allSettled(missing.slice(0, 3).map((task) => captionSearch(client, task))));
+  captions.push(...fulfilled(await Promise.allSettled(missing.slice(3, 6).map((task) => captionSearch(client, task)))));
+  const visualTasks = missing.filter((task) => task.queries.some(({ strategy }) => strategy === "visual")).slice(0, 3);
+  const visual = fulfilled(await Promise.allSettled(visualTasks.map((task) => visualSearch(client, task))));
+  const baseRows = distinct([...captions, ...visual]).filter((source) => !exclude.has(source.row.id) && toSocialContent(source));
   const visuals = new Set(visual.map(({ row }) => row.id));
   const shortlist = baseRows.map((source) => ({
     id: source.row.id,
     score: Math.max(0, ...tasks.map((task) => scores(task, source.row))) + (visuals.has(source.row.id) ? 0.15 : 0),
-  })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 5).map(({ id }) => id).sort();
+  })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 4).map(({ id }) => id).sort();
   const full = shortlist.length ? fulfilled(await Promise.allSettled([cachedSearch(`full:${JSON.stringify(shortlist)}`, async () => {
-    const result = await client.search({ operator: "and", filters: { id: { includes: shortlist } } }, shortlist.length, "full");
+    const result = await client.search({ operator: "and", filters: { id: { includes: shortlist, operator: "and" } } }, shortlist.length, "full");
     return { metadata: result.metadata, data: { results: result.data.results.filter((row) => shortlist.includes(row.id)).map(publicRow) } };
   })])) : [];
   const combined = distinct([...full, ...baseRows, ...cached]);

@@ -1,5 +1,5 @@
 import type { ContentProvenance, SocialContent } from "../contracts";
-import type { Content, FullContent, OrianeMetadata } from "./client";
+import type { Content, DefaultContent, FullContent, OrianeMetadata } from "./client";
 
 type FullMedia = FullContent["media"][number];
 export type OrianeRow = Pick<Content, "id" | "platform" | "platformId" | "format" | "profileHandle" | "profileDisplayName" | "title" | "caption" | "thumbnailMediaUrl" | "publishedAt" | "viewsCount"> & {
@@ -9,7 +9,7 @@ export type OrianeRow = Pick<Content, "id" | "platform" | "platformId" | "format
 export type Snapshot = { metadata: OrianeMetadata; data: { results: OrianeRow[] } };
 export type Source = { row: OrianeRow; provenance: ContentProvenance };
 
-export function publicRow(row: Content | FullContent): OrianeRow {
+export function publicRow(row: Content | DefaultContent | FullContent): OrianeRow {
   const { id, platform, platformId, format, profileHandle, profileDisplayName, title, caption, thumbnailMediaUrl, publishedAt, viewsCount } = row;
   return {
     id, platform, platformId, format, profileHandle, profileDisplayName, title, caption, thumbnailMediaUrl, publishedAt, viewsCount,
@@ -19,7 +19,7 @@ export function publicRow(row: Content | FullContent): OrianeRow {
       ...("frames" in media ? {
         frames: media.frames, onScreenText: media.onScreenText, transcript: media.transcript, transcriptChunks: media.transcriptChunks,
       } : "transcript" in media ? {
-        onScreenText: media.onScreenText as FullMedia["onScreenText"], transcript: media.transcript as FullMedia["transcript"],
+        onScreenText: media.onScreenText, transcript: media.transcript,
       } : {}),
     })),
   };

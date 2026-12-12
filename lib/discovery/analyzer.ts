@@ -4,7 +4,7 @@ import { matchTask, normalized, substantive, terms } from "./relevance";
 
 type Passage = {
   text: string;
-  source: "caption" | "transcript" | "ocr" | "frame";
+  source: "caption" | "transcript" | "ocr" | "metadata";
   timestampSeconds?: number;
 };
 
@@ -23,7 +23,7 @@ function passagesFor(content: SocialContent, row?: OrianeRow) {
   function add(source: Passage["source"], text?: string | null, timestampSeconds?: number) {
     if (text) passages.push({ source, text, timestampSeconds });
   }
-  add("caption", row?.title);
+  add("metadata", row?.title);
   add("caption", row?.caption ?? content.captionExcerpt);
   if (row) {
     for (const media of row.media) {
@@ -50,11 +50,13 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
   const passages = passagesFor(content, row);
   const entities: Entity[] = [];
   const matched = tasks.flatMap((task) => {
-    const bestPassage = passages.flatMap((passage) => {
+    const matches = passages.flatMap((passage) => {
       const match = matchTask(task, passage.text);
       return match ? [{ passage, ...match }] : [];
-    }).sort((a, b) => b.score - a.score)[0];
-    if (!bestPassage) return [];
+    }).sort((a, b) => b.score - a.score);
+    const bestPassage = matches[0];
+    if (!bestPassage || matches.every(({ passage }) => passage.source === "ocr")
+      && new Set(matches.flatMap(({ passage }) => passage.timestampSeconds ?? [])).size < 2) return [];
     entities.push({ id: task.id, name: task.label, kind: "idea", supportingContentIds: [content.id] });
     return [{ task, ...bestPassage }];
   }).sort((a, b) => b.score - a.score);
@@ -73,7 +75,7 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
     const quote = excerpt(substantive(passage.text), 220);
     if (!quote) return [];
     const id = `${content.id}:excerpt:${index}`;
-    const text = passage.source === "ocr" ? `On-screen text: “${quote}”` : `Creator's ${passage.source}: “${quote}”`;
+    const text = passage.source === "ocr" ? `On-screen text: “${quote}”` : `Creator's ${passage.source === "metadata" ? "title" : passage.source}: “${quote}”`;
     const evidence: Evidence = {
       id: `${id}:evidence`, contentId: content.id, text: quote, source: passage.source,
       kind: passage.source === "ocr" ? "observed" : "creator_statement",
@@ -95,7 +97,7 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
   return {
     contentId: content.id,
     relevance: best?.score ?? 0,
-    reason: best ? `The ${best.passage.source === "ocr" ? "on-screen text" : best.passage.source} covers ${best.matches.join(", ")} for “${best.task.label}”.`
+    reason: best ? `The ${best.passage.source === "ocr" ? "on-screen text" : best.passage.source === "metadata" ? "title" : best.passage.source} covers ${best.matches.join(", ")} for “${best.task.label}”.`
       : "No substantive source passage matched the discovery tasks.",
     tags: [...new Set(matched.flatMap(({ matches }) => matches))],
     claims,

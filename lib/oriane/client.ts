@@ -3,6 +3,7 @@ import type { components, operations } from "./schema";
 
 export type SearchBody = components["schemas"]["SearchContentsRequest.Body"];
 export type Content = components["schemas"]["SearchContentsResponse.BasicResult.Body"];
+export type DefaultContent = components["schemas"]["SearchContentsResponse.DefaultResult.Body"];
 export type FullContent = components["schemas"]["SearchContentsResponse.FullResult.Body"];
 export type Projection = "basic" | "default" | "full";
 export type SearchResponse = operations["searchContents"]["responses"][200]["content"]["application/json"];
@@ -34,7 +35,7 @@ export class Oriane {
   }
 
   private async request<T>(path: string, body?: unknown): Promise<T> {
-    if (this.requests >= 15) throw new Error("Oriane request cap reached.");
+    if (this.requests >= 16) throw new Error("Oriane request cap reached.");
     this.requests++;
     const timeout = AbortSignal.timeout(path.includes("sort=visualSimilarity") ? 45000 : 12000);
     const response = await fetch(base + path, {
@@ -80,6 +81,7 @@ export class Oriane {
     await this.reserve("create_asset", "call", 1);
     const result = await this.request<AssetResponse>("/rest/assets", { type: "text", text });
     if (!result.metadata?.requestId || !/^ast_\w{28}$/.test(result.data?.id)) throw new Error("Unexpected Oriane asset response.");
+    console.info("Oriane create_asset", result.metadata.requestId, result.metadata.creditsConsumed);
     return result;
   }
 
@@ -91,6 +93,7 @@ export class Oriane {
     if (!result.metadata?.requestId || !Array.isArray(result.data?.results) || result.data.results.length > limit) {
       throw new Error("Unexpected Oriane search response.");
     }
+    console.info(`Oriane search_contents_${projection}`, result.metadata.requestId, result.metadata.creditsConsumed);
     return result;
   }
 }
