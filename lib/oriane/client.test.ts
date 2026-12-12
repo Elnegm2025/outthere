@@ -251,6 +251,48 @@ it("counts seed requests against the same shared ceiling without touching the fi
   }
 });
 
+it("persists successful seed results and reports a failed Redis settlement separately", async () => {
+  const store = publicTransport();
+  vi.stubEnv("VERCEL", undefined);
+  const file = ledger();
+  vi.stubEnv("ORIANE_SEED_LEDGER", join(file, "..", "seed.jsonl"));
+  const row = seed[0].data.results[0];
+  const receipt = { metadata: { ...seed[0].metadata, creditsConsumed: 2 }, data: { results: [row] } };
+  const respond = store.fetch.getMockImplementation()!;
+  store.fetch.mockImplementation(async (input, init) => {
+    const { hostname, pathname, searchParams } = new URL(String(input));
+    if (hostname === "test.upstash.io" && String(init?.body).includes("total - held + used")
+      && store.total() > 48) return new Response(null, { status: 503 });
+    if (pathname === "/rest/contents/search") {
+      return Response.json(searchParams.get("projection") === "full"
+        ? { ...receipt, metadata: { ...receipt.metadata, creditsConsumed: 48 } } : receipt);
+    }
+    return respond(input, init);
+  });
+  const writeSeed = vi.fn();
+  vi.doMock("node:fs", async (importOriginal) => {
+    const fs = await importOriginal<typeof import("node:fs")>();
+    return { ...fs, writeFileSync: writeSeed, readFileSync: (path: string | URL, encoding: BufferEncoding) =>
+      path instanceof URL ? "[]" : fs.readFileSync(path, encoding) };
+  });
+  vi.resetModules();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const args = process.argv.slice(2);
+  process.argv.splice(2, process.argv.length, "--spend", "bali-food");
+  try {
+    await expect(import("../../scripts/seed-oriane.mjs")).resolves.toBeDefined();
+    expect(writeSeed).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(writeSeed.mock.calls[0][1])).toMatchObject([{ metadata: { requestId: receipt.metadata.requestId },
+      data: { results: [{ id: row.id }] } }]);
+    expect(store.total()).toBe(50);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("settlement"), receipt.metadata.requestId);
+  } finally {
+    process.argv.splice(2, process.argv.length, ...args);
+    vi.doUnmock("node:fs");
+    vi.resetModules();
+  }
+});
+
 it("never contacts the Vercel ledger or Oriane when live is off or storage is missing", async () => {
   const { fetch } = publicTransport();
   vi.stubEnv("ORIANE_LIVE_ENABLED", undefined);
