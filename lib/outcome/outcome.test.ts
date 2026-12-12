@@ -9,9 +9,11 @@ import {
   addOutcomeItem,
   addOutcomeSection,
   addOutcomeTask,
+  mergeOutcomePreservingEdits,
   moveOutcomeItem,
   refineOutcome,
   removeOutcomeItem,
+  removeOutcomeSection,
   reorderOutcomeItems,
   replaceOutcomeItem,
   requestItemAlternatives,
@@ -310,5 +312,70 @@ describe("outcome builder, operations, and export", () => {
       .find((s) => s.id === lightingSection.id)!
       .items.map((i) => i.id);
     expect(afterRefine2Ids).toEqual([itemC.id, itemB.id]);
+  });
+
+  it("rescues kept recommendations and their custom tasks when ranking moves them into a deleted section", () => {
+    const previous = {
+      id: "out-1",
+      type: "itinerary" as const,
+      title: "Trip",
+      sections: [
+        {
+          id: "day-1",
+          title: "Day 1",
+          supportingContentIds: ["c1"],
+          items: [
+            {
+              id: "item-unit-content-c1",
+              title: "Cafe A",
+              supportingContentIds: ["c1"],
+              tasks: [{ id: "task-unit-content-c1-1", label: "Visit", completed: false, supportingContentIds: ["c1"] }],
+            },
+          ],
+        },
+        {
+          id: "day-2",
+          title: "Day 2",
+          supportingContentIds: [],
+          items: [],
+        },
+      ],
+    };
+
+    const withTask = addOutcomeTask(previous, "day-1", "item-unit-content-c1", {
+      id: "custom-task-1",
+      label: "Book terrace table",
+      completed: false,
+      supportingContentIds: ["c1"],
+    });
+    const afterDeleteDay2 = removeOutcomeSection(withTask, "day-2");
+
+    // Rebuilt outcome moves Cafe A into the deleted day-2 section
+    const rebuilt = {
+      ...previous,
+      sections: [
+        { id: "day-1", title: "Day 1", supportingContentIds: [], items: [] },
+        {
+          id: "day-2",
+          title: "Day 2",
+          supportingContentIds: ["c1"],
+          items: [
+            {
+              id: "item-unit-content-c1",
+              title: "Cafe A",
+              supportingContentIds: ["c1"],
+              tasks: [{ id: "task-unit-content-c1-1", label: "Visit", completed: false, supportingContentIds: ["c1"] }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const merged = mergeOutcomePreservingEdits(afterDeleteDay2, rebuilt);
+    expect(merged.sections.some((s) => s.id === "day-2")).toBe(false);
+    const day1 = merged.sections.find((s) => s.id === "day-1")!;
+    expect(day1.items).toHaveLength(1);
+    expect(day1.items[0].id).toBe("item-unit-content-c1");
+    expect(day1.items[0].tasks.some((t) => t.id === "custom-task-1")).toBe(true);
   });
 });

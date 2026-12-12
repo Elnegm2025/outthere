@@ -349,6 +349,7 @@ export function mergeOutcomePreservingEdits(
   const completedTaskIds = new Set<string>();
   const userTasksByItemId = new Map<string, OutcomeTask[]>();
   const prevSectionById = new Map<string, OutcomeSection>();
+  const prevItemSectionById = new Map<string, string>();
   const userItemsBySectionId = new Map<string, OutcomeItem[]>();
   const userItemSectionById = new Map<string, string>();
   const userEditedItemById = new Map<string, OutcomeItem>();
@@ -359,6 +360,9 @@ export function mergeOutcomePreservingEdits(
     const userItems: OutcomeItem[] = [];
     for (const item of section.items) {
       if (deletedItemSet.has(item.id)) continue;
+      if (!prevItemSectionById.has(item.id)) {
+        prevItemSectionById.set(item.id, section.id);
+      }
       if (isUserItem(item)) {
         userItems.push(item);
         userEditedItemById.set(item.id, item);
@@ -381,11 +385,32 @@ export function mergeOutcomePreservingEdits(
   const survivingRebuiltSections = rebuilt.sections.filter((s) => !deletedSectionSet.has(s.id));
   const rebuiltSectionIds = new Set(survivingRebuiltSections.map((s) => s.id));
 
+  // If ranking moved a previously kept recommendation into a section the user deleted,
+  // rescue it back into its previous surviving section so its custom tasks/edits aren't lost.
+  const rescuedItemsBySectionId = new Map<string, OutcomeItem[]>();
+  for (const section of rebuilt.sections) {
+    if (!deletedSectionSet.has(section.id)) continue;
+    for (const generatedItem of section.items) {
+      if (deletedItemSet.has(generatedItem.id)) continue;
+      const targetSectionId = prevItemSectionById.get(generatedItem.id);
+      if (targetSectionId && rebuiltSectionIds.has(targetSectionId)) {
+        const list = rescuedItemsBySectionId.get(targetSectionId) ?? [];
+        list.push(generatedItem);
+        rescuedItemsBySectionId.set(targetSectionId, list);
+      }
+    }
+  }
+
   const mergedSections: OutcomeSection[] = survivingRebuiltSections.map((section) => {
     const candidateById = new Map<string, OutcomeItem>();
     const generatedOrder: string[] = [];
 
-    for (const generatedItem of section.items) {
+    const sectionGeneratedItems = [
+      ...section.items,
+      ...(rescuedItemsBySectionId.get(section.id) ?? []),
+    ];
+
+    for (const generatedItem of sectionGeneratedItems) {
       if (deletedItemSet.has(generatedItem.id)) continue;
 
       // If the user moved this item into a different section, do not duplicate it back here
