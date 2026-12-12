@@ -52,6 +52,7 @@ export type OutcomeSection = {
 export type Outcome = {
   id: string;
   type: OutcomeType;
+  format?: Exclude<OutcomeType, "experience_plan"> | "lookbook" | "experience_collection";
   title: string;
   sections: OutcomeSection[];
 };

@@ -2,9 +2,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { authorizedLive } from "../cache/budget";
+import { authorizedLive, discoveryAccess } from "../cache/budget";
+import { cachedSearch, sharedSource } from "../cache/oriane";
 import seed from "../cache/seed.json";
 import { Oriane } from "./client";
+import type { Snapshot } from "./content";
 import { reserveCredits } from "./spending.mjs";
 
 vi.mock("server-only", () => ({}));
@@ -132,4 +134,134 @@ it("preserves both reservations when the old ledger lacks a trailing newline", (
   reserveCredits(48);
   expect(readFileSync(file, "utf8")).toBe(previous + "\n" + JSON.stringify({ sessionId: "", credits: 48 }) + "\n");
   expect(() => reserveCredits(1)).toThrow("lifetime credit ceiling");
+});
+
+function publicTransport(total = 0) {
+  const fetch = transport(10_000);
+  const recorded = fetch.getMockImplementation()!;
+  const leases = new Set<string>();
+  const starts = new Map<string, number>();
+  const held = new Map<string, number>();
+  vi.stubEnv("VERCEL", "1");
+  vi.stubEnv("KV_REST_API_URL", "https://test.upstash.io");
+  vi.stubEnv("KV_REST_API_TOKEN", "test-ledger-token");
+  vi.stubEnv("ORIANE_CREDIT_CEILING", "3000");
+  vi.stubEnv("ORIANE_REQUEST_CREDITS", "300");
+  vi.stubEnv("ORIANE_IP_REQUESTS_PER_MINUTE", "1");
+  vi.stubEnv("ORIANE_GLOBAL_CONCURRENCY", "2");
+  let allowResponse: () => void = () => {};
+  let started: () => void = () => {};
+  const responseGate = new Promise<void>((resolve) => { allowResponse = resolve; });
+  const firstPost = new Promise<void>((resolve) => { started = resolve; });
+  fetch.mockImplementation(async (input, init) => {
+    if (new URL(String(input)).hostname !== "test.upstash.io") {
+      if (init?.method === "POST") {
+        expect(total).toBeLessThanOrEqual(3000);
+        expect(held.size).toBeGreaterThan(0);
+        started();
+        await responseGate;
+      }
+      return recorded(input, init);
+    }
+    const [command, script, count, ...entries] = JSON.parse(String(init?.body)) as string[];
+    const [, , ipOrLease, ...args] = entries;
+    if (command === "ZREM") return Response.json({ result: Number(leases.delete(count)) });
+    expect(command).toBe("EVAL");
+    if (script.includes("ZCARD")) {
+      const [lease, , ceiling, rate, concurrency] = args;
+      if (total >= Number(ceiling)) return Response.json({ result: "credit_ceiling" });
+      if ((starts.get(ipOrLease) ?? 0) >= Number(rate)) return Response.json({ result: "rate_limit" });
+      if (leases.size >= Number(concurrency)) return Response.json({ result: "concurrency_limit" });
+      leases.add(lease);
+      starts.set(ipOrLease, (starts.get(ipOrLease) ?? 0) + 1);
+    } else if (script.includes("ZSCORE")) {
+      const [, reservation, amount, ceiling] = args;
+      expect(leases.has(ipOrLease)).toBe(true);
+      if (total + Number(amount) > Number(ceiling)) return Response.json({ result: "credit_ceiling" });
+      total += Number(amount);
+      held.set(reservation, Number(amount));
+    } else {
+      expect(script).toContain("total - held + used");
+      const [, reservation, used] = entries;
+      total -= held.get(reservation)! - Number(used);
+      held.delete(reservation);
+      return Response.json({ result: 1 });
+    }
+    return Response.json({ result: "ok" });
+  });
+  return { fetch, firstPost, allowResponse, total: () => total };
+}
+
+const publicRequest = (ip: string) => new Request("https://example.com/api/discover", { headers: { "x-vercel-forwarded-for": ip } });
+
+it("never contacts the Vercel ledger or Oriane when live is off or storage is missing", async () => {
+  const { fetch } = publicTransport();
+  vi.stubEnv("ORIANE_LIVE_ENABLED", undefined);
+  expect(discoveryAccess(publicRequest("192.0.2.1")).enabled).toBe(false);
+  vi.stubEnv("ORIANE_LIVE_ENABLED", "true");
+  vi.stubEnv("KV_REST_API_URL", undefined);
+  vi.stubEnv("UPSTASH_REDIS_REST_URL", undefined);
+  const access = discoveryAccess(publicRequest("192.0.2.1"));
+  expect(access.enabled).toBe(false);
+  expect(access.limit()).toBe("unavailable");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("holds the lifetime cap against concurrent public requests and refunds only confirmed unused credits", async () => {
+  const store = publicTransport(2700);
+  const first = discoveryAccess(publicRequest("192.0.2.1"));
+  const second = discoveryAccess(publicRequest("192.0.2.2"));
+  const [one, two] = await Promise.all([first.getClient(), second.getClient()]);
+  const successful = one.search({ operator: "and" }, 6, "full");
+  await store.firstPost;
+  expect(store.total()).toBe(2988);
+  await expect(two.search({ operator: "and" }, 5, "full")).rejects.toThrow("credit_ceiling");
+  expect(second.limit()).toBe("credit_ceiling");
+  store.allowResponse();
+  await expect(successful).resolves.toMatchObject({ metadata: seed[0].metadata });
+  expect(store.total()).toBe(2940);
+  await Promise.all([first.release(), second.release()]);
+  expect(store.fetch.mock.calls.filter(([input]) => String(input).includes("/rest/contents/search"))).toHaveLength(1);
+});
+
+it("rate limits by IP separately from the global live concurrency limit", async () => {
+  const { fetch } = publicTransport();
+  vi.stubEnv("ORIANE_GLOBAL_CONCURRENCY", "1");
+  const active = discoveryAccess(publicRequest("192.0.2.1"));
+  await active.getClient();
+  const repeat = discoveryAccess(publicRequest("192.0.2.1"));
+  const other = discoveryAccess(publicRequest("192.0.2.2"));
+  await expect(repeat.getClient()).rejects.toThrow("rate_limit");
+  await expect(other.getClient()).rejects.toThrow("concurrency_limit");
+  await active.release();
+  const next = discoveryAccess(publicRequest("192.0.2.2"));
+  await expect(next.getClient()).resolves.toBeInstanceOf(Oriane);
+  await next.release();
+  expect(fetch.mock.calls.every(([input]) => new URL(String(input)).hostname === "test.upstash.io")).toBe(true);
+});
+
+it("writes a recorded snapshot with cold-instance source aliases and reuses it without a paid lookup", async () => {
+  const { fetch } = publicTransport();
+  const storage = new Map<string, string>();
+  fetch.mockImplementation(async (input, init) => {
+    expect(new URL(String(input)).hostname).toBe("test.upstash.io");
+    const [command, ...args] = JSON.parse(String(init?.body)) as string[];
+    if (command === "GET") return Response.json({ result: storage.get(args[0]) ?? null });
+    expect(command).toBe("EVAL");
+    const [script, count, ...keysAndValue] = args;
+    expect(script).toContain("KEYS[i]");
+    const keys = keysAndValue.slice(0, Number(count));
+    storage.set(keys[0], keysAndValue.at(-1)!);
+    for (const key of keys.slice(1)) storage.set(key, keys[0]);
+    return Response.json({ result: "OK" });
+  });
+  const first = discoveryAccess(publicRequest("192.0.2.1"));
+  const snapshot = seed[4] as Snapshot;
+  const key = "full:test:durable";
+  const rows = await cachedSearch(key, () => Promise.resolve(snapshot), first.cache);
+  expect(rows[0].provenance.mode).toBe("live");
+  const second = discoveryAccess(publicRequest("192.0.2.2"));
+  expect(await second.cache?.read<Snapshot>(key)).toEqual(snapshot);
+  const cold = await sharedSource(second.cache, rows[0].row.id);
+  expect(cold?.provenance).toEqual({ ...rows[0].provenance, mode: "cache" });
 });

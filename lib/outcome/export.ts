@@ -65,7 +65,7 @@ export function exportOutcomeMarkdown(project: Project): string {
     "",
     `- **Intent:** ${project.intent.rawIntent}`,
     `- **Domain:** ${project.intent.domain.replace(/_/g, " ")}`,
-    `- **Format:** ${outcome.type.replace(/_/g, " ")}`,
+    `- **Format:** ${(outcome.format ?? outcome.type).replace(/_/g, " ")}`,
     "",
   ];
 

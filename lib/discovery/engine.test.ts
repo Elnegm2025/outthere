@@ -1,9 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { POST as discover } from "../../app/api/discover/route";
 import { cachedSearch, seededSources } from "../cache/oriane";
 import seed from "../cache/seed.json";
-import type { DiscoveryTask, Intent } from "../contracts";
+import type { DiscoverResponse, DiscoveryTask, Intent } from "../contracts";
+import { interpretIntentSync } from "../intent/interpreter";
 import { Oriane } from "../oriane/client";
 import { toSocialContent, type Snapshot } from "../oriane/content";
+import { buildOutcome } from "../outcome/builder";
+import { createProjectFromIntent } from "../projects/store";
 import { analyze } from "./analyzer";
 import { checkReality, runDiscovery } from "./engine";
 import { planDiscovery, visualSearchContext } from "./planner";
@@ -141,4 +145,70 @@ it("passes preferences to semantic retrieval without treating them as cache rele
   await runDiscovery(plan.tasks, client, visualSearchContext(input));
   expect(search).toHaveBeenCalledOnce();
   expect(asset).toHaveBeenCalledWith("Bali yoga; preferences: beach clubs");
+});
+
+it.each([
+  ["I want to spend four days in Bali with friends, focused on beach clubs and nightlife, with a budget of AED 5,000.", "itinerary", true, "bali"],
+  ["Help me redesign my living room with warm minimalism and natural materials without replacing my existing sofa.", "mood_board", true, "living room natural materials"],
+  ["I want to discover unusual date-night experiences in Dubai that aren't restaurants.", "experience_collection", false, "dubai"],
+  ["I want to learn how to make authentic Japanese ramen at home.", "learning_journey", false, "ramen"],
+  ["I need inspiration for a contemporary men's wardrobe suitable for Dubai's climate.", "lookbook", false, "dubai"],
+] as const)("uses genuine in-scope evidence or an honest empty collection for %s", async (rawIntent, format, hasEvidence, theme) => {
+  vi.stubEnv("ORIANE_LIVE_ENABLED", undefined);
+  const intent = { ...interpretIntentSync({ rawIntent: rawIntent.replace(/(?<=[a-z])-(?=[a-z])/gi, " ") }).intent, rawIntent };
+  const response = await discover(new Request("https://example.com/api/discover", {
+    method: "POST", body: JSON.stringify({ intent, preferences: {} }),
+  }));
+  const result: DiscoverResponse = await response.json();
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.error.message);
+  expect(result.data.plan.tasks.some(({ queries }) => queries.some(({ text }) => text.toLowerCase().includes(theme)))).toBe(true);
+  expect(result.data.content.length > 0).toBe(hasEvidence);
+  expect(result.data.stages?.map(({ id, status }) => [id, status])).toEqual([
+    ["understanding", "done"], ["discovering", "done"], ["perspectives", "skipped"], ["curating", "done"],
+  ]);
+  for (const stage of result.data.stages ?? []) {
+    expect(Date.parse(stage.startedAt)).toBeLessThanOrEqual(Date.parse(stage.finishedAt));
+  }
+  expect(result.data.stages?.[1].detail).toContain(`${result.data.content.length} relevant cached posts`);
+  const recordedIds = new Set(seededSources().map(({ row }) => row.id));
+  const contentIds = new Set(result.data.content.map(({ id }) => id));
+  expect(result.data.content.every(({ id, provenance }) => recordedIds.has(id) && provenance.mode === "cache")).toBe(true);
+  if (theme === "living room natural materials") {
+    expect(result.data.content.map(({ creator }) => creator.handle)).toEqual(["theinteriordesignshow"]);
+  }
+  expect(result.data.analyses.every(({ reason }) => /^The (caption|title|transcript|on-screen text) covers /.test(reason))).toBe(true);
+
+  const outcome = buildOutcome({ ...createProjectFromIntent(intent), discovery: result.data }, result.data.ranking);
+  expect(outcome.format).toBe(format);
+  const items = outcome.sections.flatMap(({ items }) => items);
+  expect(items.length > 0).toBe(hasEvidence);
+  expect(items.every(({ supportingContentIds, tasks }) => supportingContentIds.length > 0
+    && supportingContentIds.every((id) => contentIds.has(id))
+    && tasks.every((task) => task.supportingContentIds.length > 0 && task.supportingContentIds.every((id) => contentIds.has(id))))).toBe(true);
+  if (format === "experience_collection") expect(outcome.sections.some(({ id }) => id === "dining-drinks")).toBe(false);
+});
+
+it("exposes the shared lifetime cap with an empty response and makes no Oriane calls", async () => {
+  vi.stubEnv("VERCEL", "1");
+  vi.stubEnv("ORIANE_LIVE_ENABLED", "true");
+  vi.stubEnv("ORIANE_API_KEY", "local-test-only");
+  vi.stubEnv("ORIANE_CREDIT_CEILING", "3000");
+  vi.stubEnv("KV_REST_API_URL", "https://test.upstash.io");
+  vi.stubEnv("KV_REST_API_TOKEN", "test-ledger-token");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    expect(new URL(String(url)).hostname).toBe("test.upstash.io");
+    const [command] = JSON.parse(String(init?.body)) as string[];
+    return Response.json({ result: command === "EVAL" ? "credit_ceiling" : null });
+  });
+  const { intent } = interpretIntentSync({ rawIntent: "Plan four days in Lisbon focused on local food." });
+  const response = await discover(new Request("https://example.com/api/discover", {
+    method: "POST", headers: { "x-vercel-forwarded-for": "192.0.2.3" },
+    body: JSON.stringify({ intent, preferences: {} }),
+  }));
+  const result: DiscoverResponse = await response.json();
+  expect(result).toMatchObject({
+    ok: true, data: { content: [], ranking: [], liveAvailability: { reason: "credit_ceiling", message: expect.stringContaining("No relevant cached posts") } },
+  });
+  expect(fetch.mock.calls.filter(([, init]) => String(init?.body).includes('"EVAL"'))).toHaveLength(1);
 });

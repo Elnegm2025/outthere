@@ -69,8 +69,21 @@ export type ContentAnalysis = {
   entities: Entity[];
 };
 
+export type DiscoveryStage = {
+  id: "understanding" | "discovering" | "perspectives" | "curating";
+  status: "done" | "skipped" | "failed";
+  detail: string;
+  startedAt: string;
+  finishedAt: string;
+};
+
 export type DiscoveryResult = {
   content: SocialContent[];
   analyses: ContentAnalysis[];
   clusters: Cluster[];
+  stages?: DiscoveryStage[];
+  liveAvailability?: {
+    reason: "credit_ceiling" | "request_limit" | "rate_limit" | "concurrency_limit" | "unavailable";
+    message: string;
+  };
 };
