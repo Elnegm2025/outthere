@@ -6,6 +6,12 @@ import { InterestTiles, OnboardingModal, TasteFields } from "@/components/onboar
 import { useOutthere } from "@/components/providers/OutthereProvider";
 import type { Profile } from "@/components/providers/OutthereProvider";
 
+function preferenceStatus(persisted: boolean) {
+  return persisted
+    ? "Profile preferences saved."
+    : "Updated for this session only — browser storage is unavailable.";
+}
+
 function ProfileFields({ initial }: { initial: Profile }) {
   const { setProfile, completeOnboarding } = useOutthere();
   const [draft, setDraft] = useState(initial);
@@ -19,8 +25,7 @@ function ProfileFields({ initial }: { initial: Profile }) {
     <>
       <form className="panel stack profile-form" onSubmit={(event) => {
         event.preventDefault();
-        setProfile(draft);
-        setStatus("Profile preferences saved.");
+        setStatus(preferenceStatus(setProfile(draft)));
       }}>
         <fieldset className="stack">
           <legend className="section-heading">Your interests</legend>
@@ -34,9 +39,9 @@ function ProfileFields({ initial }: { initial: Profile }) {
         <p className="muted" role="status">{status}</p>
       </form>
       {replay && <OnboardingModal profile={draft} skip={() => setReplay(false)} done={(profile) => {
-        completeOnboarding(profile);
+        const persisted = completeOnboarding(profile);
         setDraft({ ...profile, onboarded: true });
-        setStatus("Profile preferences saved.");
+        setStatus(preferenceStatus(persisted));
         setReplay(false);
       }} />}
     </>

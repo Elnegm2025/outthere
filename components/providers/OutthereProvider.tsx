@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Outcome, Project, Reaction } from "@/lib/contracts";
-import { themeFor } from "@/components/lib/themes";
+import { themeFor } from "../lib/themes";
 
 export type Profile = {
   onboarded: boolean;
@@ -47,14 +47,17 @@ function browserStore<T>(key: string, fallback: T, parse: (value: unknown) => T)
         window.removeEventListener("storage", sync);
       };
     },
-    update(change: (value: T) => T) {
+    update(change: (value: T) => T): boolean {
       value = change(read());
+      let persisted = false;
       try {
         const raw = JSON.stringify(value);
         localStorage.setItem(key, raw);
         previousRaw = raw;
+        persisted = true;
       } catch { /* Keep the in-memory value if persistence is unavailable. */ }
       listeners.forEach((listener) => listener());
+      return persisted;
     },
   };
 }
@@ -105,11 +108,11 @@ function updateOutcome(projectId: string, outcome: Outcome | null) {
 }
 
 function setProfile(profile: Partial<Profile>) {
-  profiles.update((previous) => ({ ...previous, ...profile }));
+  return profiles.update((previous) => ({ ...previous, ...profile }));
 }
 
 function completeOnboarding(profile?: Partial<Profile>) {
-  setProfile({ ...profile, onboarded: true });
+  return setProfile({ ...profile, onboarded: true });
 }
 
 type OutthereContextValue = {
