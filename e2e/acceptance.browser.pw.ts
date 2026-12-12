@@ -1,24 +1,117 @@
-import { test } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
+import { discoverResponse } from "./api-contracts";
 
-test.describe("§18 acceptance journeys", () => {
-  test.skip(
-    "first-time Bali journey: express an intent, interpret the goal, and adapt preferences",
-    () => {},
+const test = base.extend<{ consoleErrors: string[] }>({
+  consoleErrors: [async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    await use(errors);
+    expect(errors, "browser console and uncaught errors").toEqual([]);
+  }, { auto: true }],
+});
+
+async function expressIntent(page: Page, intent: string) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await page.getByRole("textbox", { name: "What would you like to discover?" }).fill(intent);
+  await page.getByRole("button", { name: "Explore", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Set the direction." })).toBeVisible();
+}
+
+async function startDiscovery(page: Page) {
+  const responsePromise = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/discover" && response.request().method() === "POST",
   );
-  test.skip(
-    "Bali discovery: inspect a relevant, playable Oriane video with creator, platform, views, and publication date",
-    () => {},
-  );
-  test.skip(
-    "Bali refinement: a reaction changes ranking or subsequent discovery; Reality Check supplies a sourced alternative or honest unavailability",
-    () => {},
-  );
-  test.skip(
-    "Bali outcome: edit an itinerary item, follow its supporting social evidence, and recover the edited project after refresh",
-    () => {},
-  );
-  test.skip(
-    "Bali vs. Japandi: compare travel and redesign intents, preference controls, real discovery, and itinerary vs. editable mood board",
-    () => {},
-  );
+  await page.getByRole("button", { name: "Start Discovery" }).click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(200);
+  const result = discoverResponse.parse(await response.json());
+  if (!result.ok) throw new Error(result.error.message);
+  const { content, ranking } = result.data;
+  expect(content.length).toBeGreaterThan(0);
+  for (const item of content) {
+    expect(item.provenance).toMatchObject({ provider: "oriane", mode: "cache", requestId: expect.stringMatching(/^req_/) });
+  }
+  await expect(page).toHaveURL(/\?project=[^&]+$/);
+  const feed = page.getByRole("region", { name: "Discovery results" });
+  const first = content.find(({ id }) => id === ranking[0]?.contentId);
+  if (!first) throw new Error("No ranked post in the discovery response");
+  await expect(feed.getByText("Cached", { exact: true })).toBeVisible();
+  await expect(feed.getByText(first.platform, { exact: true })).toBeVisible();
+  await expect(feed.getByText("@" + first.creator.handle, { exact: true })).toBeVisible();
+  await expect(feed.locator("time")).toHaveAttribute("datetime", first.publishedAt);
+  await expect(feed.getByText(/^[\d.,]+[KMBT]? views$/)).toBeVisible();
+  const original = feed.getByRole("link", { name: "Open original" });
+  await expect(original).toHaveAttribute("href", /^https:\/\//);
+  expect(await original.getAttribute("href")).toBe(first.originalUrl);
+  return { feed, original };
+}
+
+async function openOutcome(page: Page, type: string) {
+  await page.getByRole("button", { name: "Outcome", exact: true }).click();
+  const board = page.getByRole("region", { name: "Editable outcome board" });
+  await expect(board.getByText(type, { exact: true })).toBeVisible();
+  return board;
+}
+
+test.describe("§18 cache-backed acceptance journeys", () => {
+  test("Bali: inferred preferences, attributed discovery, reranking, Reality Check and a persistent itinerary edit", async ({ page }, info) => {
+    await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    await expect(page.getByLabel(/Destination/)).toHaveValue("Bali");
+    await expect(page.getByLabel(/Trip length/)).toHaveValue("5");
+    const { feed, original } = await startDiscovery(page);
+    const firstSource = await original.getAttribute("href");
+    await feed.getByRole("button", { name: "Not my vibe", exact: true }).click();
+    await expect(original).not.toHaveAttribute("href", firstSource!);
+    const revisedSource = await original.getAttribute("href");
+
+    await page.reload();
+    await expect(original).toHaveAttribute("href", revisedSource!);
+    await feed.getByRole("button", { name: "Reality Check", exact: true }).click();
+    const comparison = page.getByRole("dialog", { name: "Reality Check" });
+    await expect(comparison.getByText("Compared", { exact: true })).toBeVisible();
+    await expect(comparison.getByRole("link", { name: /View evidence source/ }).first()).toHaveAttribute("href", /^https:\/\//);
+    await comparison.getByRole("button", { name: "Close Reality Check" }).click();
+
+    const board = await openOutcome(page, "Itinerary");
+    const section = board.locator(".outcome-section").first();
+    const edit = "My evidence-backed Bali stop";
+    await section.getByLabel("New item").fill(edit);
+    await section.getByLabel("Supporting post (required)").selectOption({ index: 1 });
+    await section.getByRole("button", { name: "Add item" }).click();
+    await board.getByRole("button", { name: "Refresh outcome" }).click();
+    await expect(page.getByText("Outcome refreshed.", { exact: true })).toBeVisible();
+    await page.reload();
+    await openOutcome(page, "Itinerary");
+    const editedItem = board.getByRole("article").filter({ has: page.getByRole("heading", { name: edit, exact: true }) });
+    await editedItem.getByText("Supporting posts (1)", { exact: true }).click();
+    await expect(editedItem.getByRole("link", { name: "Open original" })).toHaveAttribute("href", /^https:\/\//);
+    await editedItem.screenshot({ path: info.outputPath("bali.jpg"), type: "jpeg", quality: 75 });
+  });
+
+  test("Japandi: design preferences and an evidence-backed mood board", async ({ page }, info) => {
+    await expressIntent(page, "I want a Japandi bedroom makeover");
+    await expect(page.getByText("Space to transform", { exact: false })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Bedroom", exact: true })).toBeChecked();
+    await startDiscovery(page);
+    const board = await openOutcome(page, "Mood board");
+    await expect(board.getByRole("heading", { name: "Signature Aesthetic & Palette" })).toBeVisible();
+    await expect(board.getByText(/^Supporting posts \(/).first()).toBeVisible();
+    await board.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("japandi.jpg"), type: "jpeg", quality: 75 });
+  });
+
+  test("Date night: occasion preferences and an evidence-backed experience plan", async ({ page }, info) => {
+    await expressIntent(page, "Plan a creative date night with dinner and an activity");
+    await expect(page.getByRole("radio", { name: "Date night", exact: true })).toBeChecked();
+    await expect(page.getByText("Energy & vibe", { exact: false })).toBeVisible();
+    await startDiscovery(page);
+    const board = await openOutcome(page, "Experience plan");
+    await expect(board.getByText(/^Supporting posts \(/).first()).toBeVisible();
+    await board.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("date-night.jpg"), type: "jpeg", quality: 75 });
+  });
 });
