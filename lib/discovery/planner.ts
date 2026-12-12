@@ -1,4 +1,5 @@
 import type { DiscoverRequest, DiscoveryPlanner } from "../contracts";
+import { BUILTIN_DOMAINS } from "../intent/domains";
 import { normalized, terms } from "./relevance";
 
 function naturalMaterialsScope({ intent, preferences }: Pick<DiscoverRequest, "intent" | "preferences">) {
@@ -43,7 +44,15 @@ export const planDiscovery: DiscoveryPlanner = ({ intent, preferences }) => {
   const { required, avoidDining } = discoveryScope({ intent, preferences });
   const room = naturalMaterialsScope({ intent, preferences });
   const materials = room ? `${room} natural materials` : undefined;
-  const tasks = intent.discoveryTasks.length ? intent.discoveryTasks : [{
+  const originalValues = { ...intent.constraints, ...intent.preferences };
+  const placeKey = intent.domain === "travel" ? "destination" : intent.domain === "experience" ? "city" : undefined;
+  const changedPlace = placeKey && typeof preferences[placeKey] === "string" && preferences[placeKey].trim() &&
+    preferences[placeKey] !== originalValues[placeKey];
+  const domain = changedPlace ? BUILTIN_DOMAINS.find(({ id }) => id === intent.domain) : undefined;
+  const plannedTasks = domain
+    ? domain.buildDiscoveryTasks(intent.rawIntent, domain.extract(intent.rawIntent, intent.rawIntent.toLowerCase()), { ...originalValues, ...preferences })
+    : intent.discoveryTasks;
+  const tasks = plannedTasks.length ? plannedTasks : [{
     id: "goal", label: "Your intention", objective: intent.goal,
     queries: [{ strategy: "caption" as const, text: intent.goal }],
   }];
