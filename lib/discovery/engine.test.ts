@@ -135,7 +135,7 @@ it("passes preferences to semantic retrieval without treating them as cache rele
   expect((await runDiscovery(plan.tasks)).content).toEqual([]);
 
   vi.stubEnv("ORIANE_API_KEY", "local-test-only");
-  const client = new Oriane(320, () => {});
+  const client = new Oriane(320);
   const search = vi.spyOn(client, "search").mockRejectedValue(new Error("No matching recording"));
   const asset = vi.spyOn(client, "textAsset").mockRejectedValue(new Error("No matching recording"));
   await runDiscovery(plan.tasks, client, visualSearchContext(input));

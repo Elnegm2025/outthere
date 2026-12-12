@@ -1,8 +1,10 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { assertSpendingEnabled, reserveCredits } from "../lib/oriane/spending.mjs";
 
 const key = process.env.ORIANE_API_KEY?.trim();
 if (!key || process.argv[2] !== "--spend") throw Error("Set ORIANE_API_KEY and pass --spend to authorize the documented seed.");
+assertSpendingEnabled();
 const ledger = resolve(process.env.ORIANE_SEED_LEDGER ?? ".git/oriane-seed-ledger.jsonl");
 const output = new URL("../lib/cache/seed.json", import.meta.url);
 const rows = existsSync(output) ? JSON.parse(readFileSync(output, "utf8")) : [];
@@ -33,17 +35,19 @@ let prices;
 let balance;
 
 async function request(path, body, charge) {
-  if (charge) {
+  if (body !== undefined) {
+    if (!charge) throw Error("Cannot send a seed POST without reserving credits.");
     const cost = prices.find((p) => p.reason === charge.reason && p.unit === charge.unit)?.credits * charge.quantity;
     if (!Number.isSafeInteger(cost) || cost < 1 || reserved + cost >= 3000 || cost > balance) {
       throw Error("Cannot reserve seed credits.");
     }
+    reserveCredits(cost);
     log({ lane: charge.lane, reason: charge.reason, reserved: cost });
     reserved += cost;
     balance -= cost;
   }
   const response = await fetch("https://connect.oriane.xyz" + path, {
-    method: body ? "POST" : "GET",
+    method: body === undefined ? "GET" : "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(20_000),
