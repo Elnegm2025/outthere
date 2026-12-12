@@ -1,7 +1,9 @@
 import "server-only";
 import type { DiscoveryTask, OrianeAdapter } from "../contracts";
+import type { DiscoveryAccess } from "../cache/budget";
 import { cachedSearch, cachedSources, seededSources } from "../cache/oriane";
-import { matchTask } from "../discovery/relevance";
+import { LiveUnavailable, type SharedCache } from "../cache/serverless-ledger";
+import { matchTask, normalized, substantive, terms } from "../discovery/relevance";
 import type { Oriane } from "./client";
 import { publicRow, toSocialContent, type OrianeRow, type Source } from "./content";
 
@@ -9,6 +11,21 @@ const videoFilters = {
   format: { includes: ["video" as const], operator: "and" as const },
   platform: { includes: ["youtube" as const, "tiktok" as const], operator: "and" as const },
 };
+
+type RetrievalScope = { required: string[]; avoidDining: boolean };
+export type RetrievalReport = { completed: number; failed: number };
+
+export function inScope(row: OrianeRow, scope?: RetrievalScope) {
+  if (!scope) return true;
+  const main = [row.title, row.caption, ...row.media.map(({ caption }) => caption)].filter(Boolean).join(" ");
+  const primaryText = normalized(substantive(main));
+  if (scope.avoidDining && /\b(?:restaurants?|(?:dinner|dining) (?:spots?|venues?))\b/.test(primaryText)) return false;
+  const context = new Set(terms(substantive([...textFor(row), row.locationName].filter(Boolean).join(" "))));
+  return scope.required.every((topic) => {
+    const expected = terms(topic);
+    return expected.length ? expected.every((word) => context.has(word)) : normalized(main).includes(normalized(topic));
+  });
+}
 
 function textFor(row: OrianeRow) {
   return [row.title, row.caption, ...row.media.flatMap((media) => [media.caption, media.transcript, ...(media.onScreenText ?? [])])]
@@ -49,31 +66,37 @@ function options(task: DiscoveryTask, pool: Source[]) {
   }).sort((a, b) => b.score - a.score).slice(0, 8).map(({ source }) => source);
 }
 
-async function captionSearch(client: Oriane, task: DiscoveryTask) {
+async function captionSearch(getClient: () => Promise<Oriane>, task: DiscoveryTask, cache?: SharedCache) {
   const values = [...new Set(task.queries.filter(({ strategy }) => strategy === "caption").map(({ text }) => text.trim().toLowerCase()))]
     .filter(Boolean).slice(0, 5).sort();
   if (!values.length) return [];
   return cachedSearch(`caption:${JSON.stringify(values)}`, async () => {
-    const result = await client.search({
+    const result = await (await getClient()).search({
       operator: "and",
       filters: { ...videoFilters, caption: { includesExactly: { values, operator: "or" }, operator: "and" } },
-    }, 6);
+    }, 4);
     return { metadata: result.metadata, data: { results: result.data.results.map(publicRow) } };
-  });
+  }, cache);
 }
 
-async function visualSearch(client: Oriane, task: DiscoveryTask, visualContext: string) {
+async function visualSearch(getClient: () => Promise<Oriane>, task: DiscoveryTask, visualContext: string, cache?: SharedCache) {
   const query = task.queries.find(({ strategy }) => strategy === "visual")?.text.trim();
   if (!query) return [];
   const text = visualContext ? `${query}; preferences: ${visualContext}`.slice(0, 300) : query;
   return cachedSearch(`visual:${text}`, async () => {
-    const result = await client.textAsset(text);
+    const assetKey = `asset:${text}`;
+    let result = await cache?.read<Awaited<ReturnType<Oriane["textAsset"]>>>(assetKey);
+    if (!result) {
+      result = await (await getClient()).textAsset(text);
+      await cache?.write(assetKey, result);
+    }
+    const client = await getClient();
     const search = await client.search({
       operator: "and",
       filters: { ...videoFilters, visualSimilarity: { includes: { values: [{ assetId: result.data.id }], operator: "or" }, operator: "and" } },
     }, 4, "basic", "visualSimilarity:desc");
     return { metadata: search.metadata, data: { results: search.data.results.map(publicRow) } };
-  });
+  }, cache);
 }
 
 function fulfilled<T>(results: PromiseSettledResult<T[]>[]) {
@@ -83,30 +106,64 @@ function fulfilled<T>(results: PromiseSettledResult<T[]>[]) {
 export async function retrieveTasks(
   tasks: DiscoveryTask[],
   client?: Oriane,
-  { exclude = new Set<string>(), minimumCached = 2, visualContext = "" } = {},
+  { exclude = new Set<string>(), minimumCached = 2, visualContext = "", scope, report, access }:
+    { exclude?: Set<string>; minimumCached?: number; visualContext?: string; scope?: RetrievalScope; report?: RetrievalReport; access?: DiscoveryAccess } = {},
 ) {
-  const pool = availableSources().filter(({ row }) => !exclude.has(row.id));
+  const pool = availableSources().filter(({ row }) => !exclude.has(row.id) && inScope(row, scope));
   const cached = distinct(tasks.flatMap((task) => options(task, pool)));
-  if (!client) return cached;
+  if (!client && !access?.enabled) return cached;
 
   const missing = tasks.filter((task) => options(task, pool).length < minimumCached);
   if (!missing.length) return cached;
-  const captions = fulfilled(await Promise.allSettled(missing.slice(0, 3).map((task) => captionSearch(client, task))));
-  captions.push(...fulfilled(await Promise.allSettled(missing.slice(3, 6).map((task) => captionSearch(client, task)))));
-  const visualTasks = missing.filter((task) => task.queries.some(({ strategy }) => strategy === "visual")).slice(0, 3);
-  const visual = fulfilled(await Promise.allSettled(visualTasks.map((task) => visualSearch(client, task, visualContext))));
+  const cache = access?.cache;
+  const requestKey = `retrieval:v1:${JSON.stringify({ tasks, exclude: [...exclude].sort(), minimumCached, visualContext, scope })}`;
+  const eligible = (source: Source) => !exclude.has(source.row.id) && inScope(source.row, scope);
+  try {
+    const recorded = await cache?.read<Source[]>(requestKey);
+    if (recorded) return distinct([...recorded.filter(eligible).map((source): Source => ({
+      ...source, provenance: { ...source.provenance, mode: "cache" },
+    })), ...cached]);
+  } catch {
+    return cached;
+  }
+  const getClient = client ? async () => client : access!.getClient;
+  let failed = 0;
+  const settle = async (searches: Promise<Source[]>[]) => {
+    const results = await Promise.allSettled(searches);
+    for (const result of results) {
+      if (result.status === "fulfilled") {
+        if (report) report.completed++;
+      } else {
+        failed++;
+        if (report) report.failed++;
+        access?.onLimit(result.reason instanceof LiveUnavailable ? result.reason.reason : "unavailable");
+      }
+    }
+    return fulfilled(results);
+  };
+  const captions = await settle(missing.slice(0, 3).map((task) => captionSearch(getClient, task, cache)));
+  captions.push(...await settle(missing.slice(3, 6).map((task) => captionSearch(getClient, task, cache))));
+  const captionsAndCache = distinct([...captions.filter(eligible), ...cached]);
+  const visualTasks = missing.filter((task) => task.queries.some(({ strategy }) => strategy === "visual")
+    && options(task, captionsAndCache).length < minimumCached).slice(0, 2);
+  const visual = await settle(visualTasks.map((task) => visualSearch(getClient, task, visualContext, cache)));
   const baseRows = distinct([...captions, ...visual]).filter((source) => !exclude.has(source.row.id) && toSocialContent(source));
+  const cachedIds = new Set(cached.map(({ row }) => row.id));
   const visuals = new Set(visual.map(({ row }) => row.id));
-  const shortlist = baseRows.map((source) => ({
+  const shortlist = baseRows.filter(({ row }) => !cachedIds.has(row.id)).map((source) => ({
     id: source.row.id,
     score: Math.max(0, ...tasks.map((task) => scores(task, source.row))) + (visuals.has(source.row.id) ? 0.15 : 0),
-  })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 4).map(({ id }) => id).sort();
-  const full = shortlist.length ? fulfilled(await Promise.allSettled([cachedSearch(`full:${JSON.stringify(shortlist)}`, async () => {
-    const result = await client.search({ operator: "and", filters: { id: { includes: shortlist, operator: "and" } } }, shortlist.length, "full");
-    return { metadata: result.metadata, data: { results: result.data.results.filter((row) => shortlist.includes(row.id)).map(publicRow) } };
-  })])) : [];
-  const combined = distinct([...full, ...baseRows, ...cached]);
-  return distinct(tasks.flatMap((task) => options(task, combined)));
+  })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map(({ id }) => id).sort();
+  const full = shortlist.length ? await settle([cachedSearch(`full:${JSON.stringify(shortlist)}`, async () => {
+    const result = await (await getClient()).search({ operator: "and", filters: { id: { includes: shortlist, operator: "and" } } }, shortlist.length, "full");
+    return { metadata: result.metadata, data: { results: result.data.results.map(publicRow) } };
+  }, cache)]).then((rows) => rows.filter(({ row }) => shortlist.includes(row.id))) : [];
+  const combined = distinct([...full, ...baseRows, ...cached]).filter(({ row }) => inScope(row, scope));
+  const selected = distinct(tasks.flatMap((task) => options(task, combined)));
+  if (!failed && !access?.limit()) {
+    try { await cache?.write(requestKey, selected); } catch { /* Best available results are still returned. */ }
+  }
+  return selected;
 }
 
 export const retrieveContent: OrianeAdapter = async (task) => (await retrieveTasks([task])).flatMap((source) => toSocialContent(source) ?? []);

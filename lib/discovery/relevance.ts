@@ -1,6 +1,6 @@
 import type { DiscoveryTask } from "../contracts";
 
-const stop = new Set("a an and are as at be best by find for from how i in into is it like me my new of on or real social some that the this through to top use using video videos want what where with your ideas idea practical inspiration guide guides options option examples example plan planning look looks".split(" "));
+const stop = new Set("a an and are as at be best by do does doing find for from how i in into is it like me my new of on or real social some that the thing things this through to top use using video videos want what where with your ideas idea practical inspiration guide guides options option examples example plan planning look looks".split(" "));
 const changeActions = new Set(["makeover", "refresh", "upgrade", "redesign", "renovation", "renovate", "remodel", "transformation", "transform"]);
 
 export function normalized(text: string) {

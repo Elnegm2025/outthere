@@ -48,9 +48,11 @@ function collectContentTokens(content: SocialContent, analysis?: ContentAnalysis
   if (content.ocrExcerpt) parts.push(content.ocrExcerpt);
   if (analysis) {
     parts.push(...analysis.tags);
-    parts.push(analysis.reason);
-    for (const entity of analysis.entities) parts.push(entity.name, entity.kind);
-    for (const claim of analysis.claims) parts.push(claim.text);
+    for (const claim of analysis.claims) {
+      for (const evidence of claim.evidence) {
+        if (evidence.kind === "creator_statement" || (evidence.kind === "observed" && evidence.source === "ocr")) parts.push(evidence.text);
+      }
+    }
   }
   return new Set(tokenizeMeaningful(parts.join(" ")));
 }

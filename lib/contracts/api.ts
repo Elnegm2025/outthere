@@ -15,7 +15,7 @@ export type DiscoverResult = DiscoveryResult & {
   ranking: RankedContent[];
 };
 
-export type RealityCheckRequest = { intent: Intent; contentId: string; entityId?: string };
+export type RealityCheckRequest = { intent: Intent; preferences?: PreferenceValues; contentId: string; entityId?: string };
 export type RealityCheckResult = DiscoveryResult & {
   status: "compared" | "unavailable";
   summary: string;

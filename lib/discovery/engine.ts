@@ -1,10 +1,12 @@
 import "server-only";
 import type { DiscoveryResult, DiscoveryTask, Evidence, RealityCheckRequest, RealityCheckResult } from "../contracts";
-import { availableSources, retrieveTasks } from "../oriane/adapter";
+import type { DiscoveryAccess } from "../cache/budget";
+import { sharedSource } from "../cache/oriane";
+import { availableSources, inScope, retrieveTasks, type RetrievalReport } from "../oriane/adapter";
 import type { Oriane } from "../oriane/client";
 import { toSocialContent, type Source } from "../oriane/content";
 import { analyzeWithSourceText, clusterContent } from "./analyzer";
-import { planDiscovery } from "./planner";
+import { discoveryScope, planDiscovery } from "./planner";
 import { matchTask, normalized, substantive, terms } from "./relevance";
 
 function evaluateSources(tasks: DiscoveryTask[], sources: Source[], limit = 24) {
@@ -22,18 +24,24 @@ export function assemble(tasks: DiscoveryTask[], sources: Source[], limit = 24):
   return { content: evaluated.map(({ content }) => content), analyses, clusters: clusterContent(analyses) };
 }
 
-export async function runDiscovery(tasks: DiscoveryTask[], client?: Oriane, visualContext?: string) {
-  return assemble(tasks, await retrieveTasks(tasks, client, { visualContext }));
+export async function runDiscovery(
+  tasks: DiscoveryTask[], client?: Oriane, visualContext?: string,
+  scope?: ReturnType<typeof discoveryScope>, report?: RetrievalReport, access?: DiscoveryAccess,
+) {
+  return assemble(tasks, await retrieveTasks(tasks, client, { visualContext, scope, report, access }));
 }
 
-export async function checkReality(request: RealityCheckRequest, client?: Oriane): Promise<RealityCheckResult> {
+export async function checkReality(request: RealityCheckRequest, client?: Oriane, access?: DiscoveryAccess): Promise<RealityCheckResult> {
   const none = (summary: string): RealityCheckResult => ({
     status: "unavailable", summary, content: [], analyses: [], clusters: [],
     claims: [{ id: "perspectives:unavailable", text: summary, evidence: [{ id: "perspectives:unavailable:evidence", text: summary, kind: "unavailable", contentId: request.contentId }] }],
   });
-  const plan = planDiscovery({ intent: request.intent, preferences: {} });
-  const seed = availableSources().find(({ row }) => row.id === request.contentId);
-  if (!seed) return none("The original post is not in the evidence cache, so a comparison cannot be grounded.");
+  const context = { intent: request.intent, preferences: request.preferences ?? {} };
+  const plan = planDiscovery(context);
+  const scope = discoveryScope(context);
+  const seed = availableSources().find(({ row }) => row.id === request.contentId)
+    ?? await sharedSource(access?.cache, request.contentId).catch(() => undefined);
+  if (!seed || !inScope(seed.row, scope)) return none("The original post is not in the matching evidence cache, so a comparison cannot be grounded.");
   const [selected] = evaluateSources(plan.tasks, [seed]);
   if (!selected) return none("There is not enough source context to identify what another creator would need to compare.");
   const { content: source, analysis } = selected;
@@ -45,7 +53,7 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
     ? { id: entity.id, label: entity.name, objective: entity.name, queries: [{ strategy: "caption" as const, text: entity.name }, { strategy: "visual" as const, text: entity.name }] }
     : plan.tasks.find(({ id }) => id === entity.id);
   if (!task) return none("No evidence query is available for the requested subject.");
-  const candidates = await retrieveTasks([task], client, { exclude: new Set([request.contentId]), minimumCached: 8 });
+  const candidates = await retrieveTasks([task], client, { exclude: new Set([request.contentId]), minimumCached: 8, scope, access });
   const subject = new Set(terms(entity.name));
   const matchingDetails = (item: Evidence, sourceTextByEvidenceId: Map<string, string>) => {
     const passage = sourceTextByEvidenceId.get(item.id);

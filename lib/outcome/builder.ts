@@ -1,14 +1,15 @@
 import type {
   ContentAnalysis,
+  Outcome,
   OutcomeBuilder,
   OutcomeItem,
   OutcomeSection,
   OutcomeTask,
-  OutcomeType,
   Project,
   RankedContent,
   SocialContent,
 } from "../contracts";
+import { discoveryScope } from "../discovery/planner";
 import { slugify } from "../intent/domains";
 import { extractReactionProfile } from "../ranking/reactions";
 
@@ -28,6 +29,15 @@ type SectionBlueprint = {
   matchTags: string[];
 };
 
+type OutcomeFormat = NonNullable<Outcome["format"]>;
+
+function outcomeFormat(project: Project): OutcomeFormat {
+  const { domain, outcomeType } = project.intent;
+  if (outcomeType === "mood_board" && domain === "fashion") return "lookbook";
+  if (outcomeType === "experience_plan") return "experience_collection";
+  return outcomeType;
+}
+
 function dedupeIds(ids: string[]): string[] {
   return Array.from(new Set(ids.filter(Boolean)));
 }
@@ -42,7 +52,7 @@ function buildOutcomeTitle(project: Project): string {
     case "itinerary":
       return `${goal} — Itinerary`;
     case "mood_board":
-      return `${goal} — Mood Board`;
+      return `${goal} — ${outcomeFormat(project) === "lookbook" ? "Lookbook" : "Mood Board"}`;
     case "experience_plan":
       return `${goal} — Experience Plan`;
     case "learning_journey":
@@ -56,11 +66,8 @@ function buildOutcomeTitle(project: Project): string {
   }
 }
 
-function getSectionBlueprints(project: Project): SectionBlueprint[] {
-  const type: OutcomeType = project.intent.outcomeType;
-  const domain = project.intent.domain;
-
-  switch (type) {
+function getSectionBlueprints(project: Project, format: OutcomeFormat): SectionBlueprint[] {
+  switch (format) {
     case "itinerary": {
       const rawDays = project.intent.constraints.durationDays ?? project.preferences.durationDays;
       const requestedDays =
@@ -103,28 +110,29 @@ function getSectionBlueprints(project: Project): SectionBlueprint[] {
       return sections;
     }
 
-    case "mood_board": {
-      if (domain === "fashion") {
-        return [
-          { id: "silhouettes", title: "Core Silhouettes & Proportions", matchTags: ["silhouette", "outfit", "fit", "proportion", "minimalist", "streetwear"] },
-          { id: "key-pieces", title: "Capsule Pieces & Staples", matchTags: ["capsule", "staple", "coat", "jacket", "trousers", "shoes", "essentials"] },
-          { id: "styling-details", title: "Layering, Fabrics & Styling", matchTags: ["layering", "fabric", "texture", "accessories", "styling"] },
-          { id: "value-alternatives", title: "Quality Notes & Alternatives", matchTags: ["budget", "worth", "review", "dupe", "thrift", "vintage"] },
-        ];
-      }
+    case "lookbook":
+      return [
+        { id: "silhouettes", title: "Core Silhouettes & Proportions", matchTags: ["silhouette", "outfit", "fit", "proportion", "minimalist", "streetwear"] },
+        { id: "key-pieces", title: "Capsule Pieces & Staples", matchTags: ["capsule", "staple", "coat", "jacket", "trousers", "shoes", "essentials"] },
+        { id: "styling-details", title: "Layering, Fabrics & Styling", matchTags: ["layering", "fabric", "texture", "accessories", "styling"] },
+        { id: "value-alternatives", title: "Quality Notes & Alternatives", matchTags: ["budget", "worth", "review", "dupe", "thrift", "vintage"] },
+      ];
+
+    case "mood_board":
       return [
         { id: "aesthetic-palette", title: "Signature Aesthetic & Palette", matchTags: ["japandi", "minimalist", "scandi", "aesthetic", "palette", "transformation", "makeover", "tour"] },
         { id: "furniture-materials", title: "Key Pieces & Natural Materials", matchTags: ["furniture", "wood", "oak", "linen", "sofa", "rug", "material", "ceramic"] },
         { id: "lighting-atmosphere", title: "Lighting & Atmosphere", matchTags: ["lighting", "lamp", "warm", "ambient", "lantern", "cozy"] },
         { id: "storage-budget", title: "Storage Hacks & Budget Alternatives", matchTags: ["storage", "small", "compact", "budget", "diy", "ikea", "renter"] },
       ];
-    }
 
-    case "experience_plan":
+    case "experience_collection":
       return [
         { id: "setting-mood", title: "Setting the Mood", matchTags: ["mood", "vibe", "sunset", "rooftop", "candle", "setup", "romantic", "concept"] },
         { id: "main-experience", title: "Main Activity & Shared Moment", matchTags: ["activity", "pottery", "jazz", "live", "creative", "interactive", "unique", "playful"] },
-        { id: "dining-drinks", title: "Dining, Cocktails & Dessert", matchTags: ["dinner", "food", "cocktail", "speakeasy", "wine", "dessert", "bar", "recipe"] },
+        ...(!discoveryScope(project).avoidDining
+          ? [{ id: "dining-drinks", title: "Dining, Cocktails & Dessert", matchTags: ["dinner", "food", "cocktail", "speakeasy", "wine", "dessert", "bar", "recipe"] }]
+          : []),
         { id: "backup-touches", title: "Thoughtful Touches & Backups", matchTags: ["tip", "reservation", "backup", "alternative", "surprise", "pacing"] },
       ];
 
@@ -256,20 +264,22 @@ function buildEvidenceUnits(project: Project, ranking: RankedContent[]): Evidenc
   return units.sort((a, b) => b.score - a.score);
 }
 
-function buildTasksForUnit(unit: EvidenceUnit, outcomeType: OutcomeType): OutcomeTask[] {
+function buildTasksForUnit(unit: EvidenceUnit, format: OutcomeFormat): OutcomeTask[] {
   const tasks: OutcomeTask[] = [];
   const primaryAction =
-    outcomeType === "itinerary"
+    format === "itinerary"
       ? `Review creator details & pin timing for ${unit.title}`
-      : outcomeType === "mood_board"
+      : format === "lookbook"
+        ? `Try the outfit proportions or styling from ${unit.title}`
+      : format === "mood_board"
         ? `Save visual references & dimensions for ${unit.title}`
-        : outcomeType === "experience_plan"
+        : format === "experience_collection"
           ? `Check availability & logistics for ${unit.title}`
-          : outcomeType === "learning_journey"
+          : format === "learning_journey"
             ? `Practice the core technique from ${unit.title}`
-            : outcomeType === "comparison_board"
+            : format === "comparison_board"
               ? `Compare specs & owner trade-offs for ${unit.title}`
-              : outcomeType === "opportunity_board"
+              : format === "opportunity_board"
                 ? `Validate customer demand around ${unit.title}`
                 : `Take next action on ${unit.title}`;
 
@@ -325,7 +335,8 @@ function matchUnitToSection(unit: EvidenceUnit, blueprints: SectionBlueprint[], 
 
 export const buildOutcome: OutcomeBuilder = (project, ranking) => {
   const outcomeType = project.intent.outcomeType;
-  const blueprints = getSectionBlueprints(project);
+  const format = outcomeFormat(project);
+  const blueprints = getSectionBlueprints(project, format);
   const units = buildEvidenceUnits(project, ranking);
 
   const itemsBySection: OutcomeItem[][] = blueprints.map(() => []);
@@ -338,7 +349,7 @@ export const buildOutcome: OutcomeBuilder = (project, ranking) => {
       title: unit.title,
       description: unit.description,
       supportingContentIds: [...unit.supportingContentIds],
-      tasks: buildTasksForUnit(unit, outcomeType),
+      tasks: buildTasksForUnit(unit, format),
     };
     itemsBySection[sectionIdx].push(item);
     sectionCounts[sectionIdx] += 1;
@@ -358,6 +369,7 @@ export const buildOutcome: OutcomeBuilder = (project, ranking) => {
   return {
     id: project.outcome?.id ?? `outcome-${slugify(project.id)}`,
     type: outcomeType,
+    format,
     title: buildOutcomeTitle(project),
     sections,
   };

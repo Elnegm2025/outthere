@@ -183,7 +183,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     const request = new AbortController();
     pendingReality.current = request;
     setReality({ id: contentId, state: { status: "loading" } });
-    const result = await postRealityCheck({ intent: project.intent, contentId }, request.signal);
+    const result = await postRealityCheck({ intent: project.intent, preferences: project.preferences, contentId }, request.signal);
     if (request.signal.aborted) return;
     setReality({ id: contentId, state: result.ok ? { status: "ready", result: result.data } : { status: "error", message: result.error.message } });
   }
