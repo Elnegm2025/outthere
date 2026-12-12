@@ -4,7 +4,7 @@ import { ArrowLeft, CircleNotch, Compass, Plus, SlidersHorizontal } from "@phosp
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
-  DiscoveryPlan, Intent, PreferenceSchema, PreferenceValue, PreferenceValues, Project, RankedContent, Reaction, ReactionType,
+  DiscoveryPlan, DiscoveryResult, DiscoveryStage, Intent, PreferenceSchema, PreferenceValue, PreferenceValues, Project, RankedContent, Reaction, ReactionType,
 } from "@/lib/contracts";
 import { buildOutcome } from "@/lib/outcome/builder";
 import { AdaptivePreferences } from "@/components/intent/AdaptivePreferences";
@@ -41,6 +41,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   const [buildError, setBuildError] = useState<string>();
   const [refreshStatus, setRefreshStatus] = useState<{ text: string; error?: boolean }>();
   const [plan, setPlan] = useState<DiscoveryPlan | null>(null);
+  const [discoveryStages, setDiscoveryStages] = useState<DiscoveryStage[]>();
+  const [liveAvailability, setLiveAvailability] = useState<DiscoveryResult["liveAvailability"]>();
   const [freshIds, setFreshIds] = useState<string[] | null>(null);
   const [apiRanking, setApiRanking] = useState<RankedContent[] | null>(null);
   const [feedVersion, setFeedVersion] = useState(0);
@@ -117,6 +119,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setFreshIds(null);
     setApiRanking(null);
     setStage("finding");
+    setDiscoveryStages(undefined);
+    setLiveAvailability(undefined);
     setPlan({ tasks: intent.discoveryTasks });
     const response = await postDiscover({ intent, preferences: values, reactions: current.reactions }, request.signal);
     if (request.signal.aborted) return;
@@ -131,6 +135,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     const { content, analyses, clusters, plan: executed, ranking } = response.data;
     const ranked = orderContent(content, ranking);
     setPlan(executed);
+    setDiscoveryStages(response.data.stages);
+    setLiveAvailability(response.data.liveAvailability);
     setFreshIds(ranked.map(({ id }) => id));
     setApiRanking(ranking);
     setBuildError(undefined);
@@ -250,6 +256,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setError(undefined);
     setBuildError(undefined);
     setPlan(null);
+    setDiscoveryStages(undefined);
+    setLiveAvailability(undefined);
     setFreshIds(null);
     setApiRanking(null);
     setRefreshStatus(undefined);
@@ -290,10 +298,11 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                 <button type="button" className="pill" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={17} /> {busy ? "Loading preferences…" : "Edit preferences"}</button>
               </div>
               {tab === "discovery" ? <>
+                {liveAvailability && <p className="panel" role="status">{liveAvailability.message}</p>}
                 <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
                   feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)} />
-                {plan && <details className="executed-plan"><summary>See the discovery plan</summary><DiscoveryProgress plan={plan} pending={false} /></details>}
+                {plan && <details className="executed-plan"><summary>See the discovery plan</summary><DiscoveryProgress plan={plan} pending={false} stages={discoveryStages} /></details>}
               </> : <>
                 {error && <p className="panel" role="alert">{error}</p>}
                 {refreshStatus && <p className="muted" role={refreshStatus.error ? "alert" : "status"}>{refreshStatus.text}</p>}
