@@ -22,7 +22,7 @@ The demo uses recorded Oriane evidence, not a fake feed or live search. Oriane r
 
 Production Chromium acceptance: **6 passed**, with no console errors or uncaught page errors. The tests used the public deployment without live authorization and confirmed cached provenance. They inspect original links and attribution, not third-party player playback. The public bundle scan found no Oriane credential markers across six HTML routes and 23 referenced static assets.
 
-Local release checks: lint, typecheck, and build passed; **60 unit tests** and **14 Playwright tests** passed. The local bundle scan found no Oriane credential markers in 37 static files.
+Local release checks: lint, typecheck, and build passed; **63 unit tests** and **14 Playwright tests** passed. The local bundle scan found no Oriane credential markers in 37 static files.
 
 ```sh
 npm ci
@@ -41,4 +41,3 @@ Playwright defaults to a local production build on port 3100. Set `BASE_URL` to 
 
 - Public production is cache-only. Unsupported prompts can return no matches, and Reality Check may not have enough evidence. Controlled live use requires a server-side `ORIANE_API_KEY`, private bearer token, and budget ledger on single-process hosting; it is disabled on Vercel.
 - Intent interpretation is deterministic. Third-party embed playback and authorized live retrieval were not part of this release verification.
-- Browser outcome refresh retains tracked deletion and ordering. Applying the same behavior to the separate `/api/outcome` refinement path remains a follow-up.

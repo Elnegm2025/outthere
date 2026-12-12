@@ -31,4 +31,4 @@ The public deployment never runs live Oriane calls. Cache hits preserve the orig
 
 `OutthereProvider` subscribes to the shared `projectStore` and `profileStore`. Projects are versioned in browser storage under `outthere.projects`; the project ID in the URL lets a reload restore the feed from its saved records and reactions. Projects retain source records so section, item and task references remain resolvable. This is local persistence, not an account or cross-device sync.
 
-The board keeps unsourced personal notes separate from evidence-backed items. Its local refresh reapplies tracked edits, deletions and ordering. The separate `/api/outcome` refinement path preserves custom content, but does not yet share the browser's deletion and ordering reconciliation. Third-party embed playback is untested for this release.
+The board keeps unsourced personal notes separate from evidence-backed items. Browser refresh and `/api/outcome` refinement both preserve tracked edits, deletions and ordering. Third-party embed playback is untested for this release.
