@@ -9,6 +9,17 @@ describe("custom natural-language intentions", () => {
     expect(interpretIntentSync({ rawIntent: `Plan a trip in ${when}` }).intent.constraints.destination).toBeUndefined();
   });
 
+  it.each([
+    "Which tortilla press to buy to make tacos",
+    "Find the best pan to buy to cook risotto",
+    "Help me compare pots to make ramen",
+  ])("prioritizes product research for %s", (rawIntent) => {
+    expect(interpretIntentSync({ rawIntent }).intent).toMatchObject({
+      domain: "product_comparison",
+      outcomeType: "comparison_board",
+    });
+  });
+
   it("identifies the Bali trip's group, budget, and nightlife priorities without re-asking", () => {
     const { intent } = interpretIntentSync({ rawIntent: baliWithBudget });
     expect(intent).toMatchObject({

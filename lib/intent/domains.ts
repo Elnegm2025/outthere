@@ -1983,6 +1983,11 @@ export function scoreDomainMatch(domain: DomainDefinition, normalized: string, t
 export function classifyDomain(rawIntent: string): { domain: DomainDefinition; score: number } {
   const normalized = rawIntent.toLowerCase().replace(/(?<=[a-z])-(?=[a-z])/g, " ");
   const tokens = new Set(tokenizeMeaningful(normalized));
+  const explicitProductSearch = /\b(?:which|best)\b[^,.!?;]*\b(?:to|i) buy\b/.test(normalized)
+    || /^(?:(?:i want to|i'd like to|help me(?: to)?|can you|please)\s+)*compare\b/.test(normalized);
+  if (explicitProductSearch) {
+    return { domain: productComparisonDomain, score: Math.max(4.5, scoreDomainMatch(productComparisonDomain, normalized, tokens)) };
+  }
   let best: DomainDefinition = FALLBACK_DOMAIN;
   let bestScore = 0;
 
