@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import seed from "../cache/seed.json";
 import { Oriane } from "./client";
+import { reserveCredits } from "./spending.mjs";
 
 vi.mock("server-only", () => ({}));
 afterEach(() => vi.unstubAllEnvs());
@@ -93,4 +94,15 @@ it("counts prior reservations against the lifetime ceiling even without a sessio
   await expect(new Oriane(300).search({ operator: "and" }, 1, "full")).rejects.toThrow("lifetime credit ceiling");
   expect(readFileSync(file, "utf8")).toBe(previous);
   expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
+});
+
+it("uses the same ledger lock when the configured file is a symlink", () => {
+  transport();
+  const file = ledger();
+  const alias = file + ".alias";
+  symlinkSync(file, alias);
+  writeFileSync(file + ".lock", "");
+  vi.stubEnv("ORIANE_LIVE_LEDGER", alias);
+  expect(() => reserveCredits(48)).toThrow(/EEXIST/);
+  expect(readFileSync(file, "utf8")).toBe("");
 });
