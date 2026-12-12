@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Clipboard, DownloadSimple, Plus, Shuffle, Trash } from "@phosphor-icons/react";
-import { useState } from "react";
+import { ArrowClockwise, ArrowDown, ArrowUp, Clipboard, DownloadSimple, PencilSimple, Plus, ShareNetwork, Shuffle, SlidersHorizontal, Sparkle, Trash } from "@phosphor-icons/react";
+import { useId, useState } from "react";
 import type { OutcomeItem, OutcomeSection, SocialContent } from "@/lib/contracts";
 import { addOutcomeItem, removeOutcomeItem, updateOutcomeItem } from "../../lib/outcome/operations";
 import { creatorLabel, webUrl } from "@/components/discovery/ContentAttribution";
 import { ContentCard } from "@/components/discovery/ContentCard";
+import { ContentPreview } from "@/components/discovery/ContentPreview";
 import { markdownFor, moveItem } from "@/components/lib/journey";
 import { selectOutcomeSource, separatePersonalNotes } from "@/components/lib/outcomeEvidence";
 import type { OutcomeWithNotes, PersonalNote } from "@/components/lib/outcomeEvidence";
@@ -57,7 +58,10 @@ function BoardItem({ item, index, section, content, template, change, remove, mo
   const replacements = content.filter((post) => !item.supportingContentIds.includes(post.id));
   return (
     <article className="board-item stack">
-      {template === "timeline" && <span className="eyebrow accent-text">Step {String(index + 1).padStart(2, "0")}</span>}
+      {template === "timeline" && <span className="eyebrow accent-text">Stop {String(index + 1).padStart(2, "0")}</span>}
+      {template === "timeline" && source && <div className="outcome-stop-preview source-thumbnail">
+        <ContentPreview content={source} sizes="140px" />
+      </div>}
       {template === "masonry" && source && <ContentCard content={source} />}
       <h4>{item.title}</h4>
       {item.description && <p className="muted">{item.description}</p>}
@@ -125,14 +129,23 @@ function PersonalNotes({ notes, change }: { notes: PersonalNote[]; change: (note
   );
 }
 
-export function OutcomeBoard({ outcome: storedOutcome, content, change, requestAlternative, refresh }: {
+export function OutcomeBoard({ outcome: storedOutcome, content, change, requestAlternative, refresh, refine }: {
   outcome: OutcomeWithNotes; content: SocialContent[]; change: (outcome: OutcomeWithNotes) => void; requestAlternative: (id: string) => void;
   refresh: () => void;
+  refine: () => void;
 }) {
+  const boardId = useId();
   const [exportStatus, setExportStatus] = useState("");
   const outcome = separatePersonalNotes(storedOutcome);
   const { personalNotes } = outcome;
   const template = outcome.type === "itinerary" ? "timeline" : outcome.type === "mood_board" ? "masonry" : "plan";
+  const itemCount = outcome.sections.reduce((count, section) => count + section.items.length, 0);
+  const evidenceIds = new Set(outcome.sections.flatMap((section) => [
+    ...section.supportingContentIds,
+    ...section.items.flatMap((item) => [...item.supportingContentIds, ...item.tasks.flatMap((task) => task.supportingContentIds)]),
+  ]));
+  const sources = content.filter(({ id }) => evidenceIds.has(id));
+  const editTarget = `${boardId}-sections`;
 
   async function copyMarkdown() {
     try {
@@ -150,12 +163,8 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
   }
 
   function download() {
-    const ids = new Set(outcome.sections.flatMap((section) => [
-      ...section.supportingContentIds,
-      ...section.items.flatMap((item) => [...item.supportingContentIds, ...item.tasks.flatMap((task) => task.supportingContentIds)]),
-    ]));
     const { personalNotes: notes, ...exportedOutcome } = outcome;
-    const blob = new Blob([JSON.stringify({ outcome: exportedOutcome, personalNotes: notes, content: content.filter((post) => ids.has(post.id)) }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ outcome: exportedOutcome, personalNotes: notes, content: sources }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -166,29 +175,35 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
   }
 
   return (
-    <section className="panel stack outcome-board" aria-label="Editable outcome board">
-      <div className="row spread">
-        <span className="eyebrow accent-text">{outcomeLabels[outcome.type]}</span>
-        <details className="export-menu">
-          <summary className="pill">Share / Export</summary>
-          <div className="stack">
-            <button type="button" className="pill" onClick={copyMarkdown}><Clipboard size={17} /> Copy Markdown</button>
-            <button type="button" className="pill" onClick={download}><DownloadSimple size={17} /> Download JSON</button>
+    <section className="stack outcome-board" aria-label="Editable outcome board">
+      <header className="outcome-cover">
+        <div className="outcome-cover-copy stack">
+          <div className="row">
+            <Sparkle size={19} weight="fill" className="accent-text" aria-hidden="true" />
+            <span className="eyebrow accent-text">{outcomeLabels[outcome.type]}</span>
           </div>
-        </details>
-      </div>
-      <h2 className="section-heading">{outcome.title}</h2>
-      <div><button type="button" className="pill" disabled={!content.length} onClick={refresh}>Refresh outcome</button></div>
+          <h2 className="section-heading">{template === "timeline" ? "Day by day" : template === "masonry" ? "Your design collection" : "Your next steps"}</h2>
+          <p className="eyebrow">{itemCount} {itemCount === 1 ? "idea" : "ideas"} · {sources.length} supporting {sources.length === 1 ? "post" : "posts"}</p>
+        </div>
+        {sources.length > 0 && <div className="outcome-cover-preview source-thumbnail">
+          <ContentPreview content={sources[0]} sizes="(max-width: 48rem) 75vw, 390px" />
+        </div>}
+      </header>
+      {template === "timeline" && outcome.sections.length > 0 && <nav className="board-days" aria-label="Itinerary sections">
+        {outcome.sections.map((section, index) => <a key={section.id} className="chip" href={`#${boardId}-day-${index}`}>
+          {section.title.split(" — ")[0]}
+        </a>)}
+      </nav>}
       <p role="status" className="muted">{exportStatus}</p>
-      {outcome.sections.length === 0 && <div className="stack">
+      {outcome.sections.length === 0 && <div className="stack" id={editTarget} tabIndex={-1}>
         <p className="muted">There are no sections on this board yet.</p>
         <div><button type="button" className="pill" onClick={() => change({
           ...outcome, sections: [{ id: crypto.randomUUID(), title: "Ideas worth keeping", items: [], supportingContentIds: [] }],
         })}><Plus size={17} /> Add a section</button></div>
       </div>}
-      {outcome.sections.map((section) => (
-        <section key={section.id} className="outcome-section stack">
-          <h3>{section.title}</h3>
+      {outcome.sections.map((section, index) => (
+        <section key={section.id} className="outcome-section stack" id={`${boardId}-day-${index}`}>
+          <h3 id={index === 0 ? editTarget : undefined} tabIndex={index === 0 ? -1 : undefined}>{section.title}</h3>
           <EvidenceCards ids={section.supportingContentIds} content={content} />
           {section.items.length === 0 && <p className="muted">Nothing on this section yet. Add an idea below.</p>}
           <div className={`board-${template}`}>
@@ -214,6 +229,20 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
         </section>
       ))}
       <PersonalNotes notes={personalNotes} change={(notes) => change({ ...outcome, personalNotes: notes })} />
+      <div className="board-toolbar row" role="group" aria-label="Outcome actions">
+        <a className="pill" href={`#${editTarget}`}><PencilSimple size={18} /> Edit</a>
+        <button type="button" className="pill" onClick={refine}><SlidersHorizontal size={18} /> Refine</button>
+        <button type="button" className="pill toolbar-refresh" disabled={!content.length} onClick={refresh}>
+          <ArrowClockwise size={18} aria-hidden="true" /><span>Refresh outcome</span>
+        </button>
+        <details className="export-menu">
+          <summary className="pill"><ShareNetwork size={18} /> Share / Export</summary>
+          <div className="stack">
+            <button type="button" className="pill" onClick={copyMarkdown}><Clipboard size={17} /> Copy Markdown</button>
+            <button type="button" className="pill" onClick={download}><DownloadSimple size={17} /> Download JSON</button>
+          </div>
+        </details>
+      </div>
     </section>
   );
 }

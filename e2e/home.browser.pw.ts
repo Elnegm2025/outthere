@@ -30,9 +30,9 @@ test("discovery displays the live credit limit and actual operation statuses", a
   await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
   await page.getByText("See the discovery plan", { exact: true }).click();
   const stages = page.getByRole("list", { name: "Discovery stages" });
-  await expect(stages.getByText("Understanding: Done")).toBeVisible();
-  await expect(stages.getByText("Discovering: Failed")).toBeVisible();
-  await expect(stages.getByText("Perspectives: Skipped")).toBeVisible();
+  await expect(stages.getByRole("listitem").filter({ hasText: "Understanding your vibe" })).toContainText("Done");
+  await expect(stages.getByRole("listitem").filter({ hasText: "Discovering creator experiences" })).toContainText("Failed");
+  await expect(stages.getByRole("listitem").filter({ hasText: "Finding different perspectives" })).toContainText("Skipped");
   await expect(page.getByText("Executed discovery plan", { exact: true })).toHaveCount(0);
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowLeft, CircleNotch, Compass, Plus, SlidersHorizontal } from "@phosphor-icons/react";
+import { ArrowLeft, CaretDown, CircleNotch, Compass, Plus, SlidersHorizontal } from "@phosphor-icons/react";
+import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -12,7 +13,7 @@ import { IntentEntry } from "@/components/intent/IntentEntry";
 import { postDiscover, postIntent, postRealityCheck } from "@/components/lib/api";
 import { applyPreferenceDefaults, emptyDiscovery, hasRequiredPreferences, orderContent, rankProject, retainDiscovery, shouldSkipPreferences, updatePreference } from "@/components/lib/journey";
 import { refreshProjectOutcome } from "@/components/lib/outcomeEvidence";
-import { labelsFor, outcomeLabels } from "@/components/lib/themes";
+import { labelsFor, outcomeLabels, themeFor } from "@/components/lib/themes";
 import { OnboardingModal } from "@/components/onboarding/OnboardingModal";
 import { OutcomeBoard } from "@/components/outcome/OutcomeBoard";
 import { useOutthere } from "@/components/providers/OutthereProvider";
@@ -43,6 +44,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   const [plan, setPlan] = useState<DiscoveryPlan | null>(null);
   const [discoveryStages, setDiscoveryStages] = useState<DiscoveryStage[]>();
   const [liveAvailability, setLiveAvailability] = useState<DiscoveryResult["liveAvailability"]>();
+  const [expandedTitle, setExpandedTitle] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [freshIds, setFreshIds] = useState<string[] | null>(null);
   const [apiRanking, setApiRanking] = useState<RankedContent[] | null>(null);
   const [feedVersion, setFeedVersion] = useState(0);
@@ -64,6 +67,10 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   }, [projectId, setActiveProjectId]);
 
   useEffect(() => () => { pending.current?.abort(); pendingReality.current?.abort(); }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [stage, tab]);
 
   async function interpret(existing?: Project) {
     const rawIntent = existing?.intent.rawIntent ?? raw.trim();
@@ -155,24 +162,30 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     }
   }
 
-  async function startDiscovery() {
+  async function startDiscovery(skipOptional: boolean) {
     if (!project || !schema || !draftIntent || pending.current) return;
     if (!hasRequiredPreferences(schema, preferences)) return;
-    if (!Object.keys(overrides).length) {
-      void discover(project, draftIntent, preferences);
+    const activeOverrides = skipOptional
+      ? Object.fromEntries(schema.controls.flatMap(({ id, required }) =>
+          required && Object.hasOwn(overrides, id) ? [[id, overrides[id]]] : []))
+      : overrides;
+    const submittedOverrides = skipOptional ? { ...project.preferences, ...activeOverrides } : overrides;
+    const submittedPreferences = skipOptional ? applyPreferenceDefaults(schema, draftIntent, submittedOverrides) : preferences;
+    if (!Object.keys(activeOverrides).length) {
+      void discover(project, draftIntent, { ...submittedOverrides, ...submittedPreferences });
       return;
     }
     const request = new AbortController();
     pending.current = request;
     setError(undefined);
     setBusy(true);
-    const response = await postIntent({ rawIntent: project.intent.rawIntent, answers: { ...preferences, ...overrides } }, request.signal);
+    const response = await postIntent({ rawIntent: project.intent.rawIntent, answers: { ...submittedPreferences, ...submittedOverrides } }, request.signal);
     if (request.signal.aborted) return;
     pending.current = null;
     setBusy(false);
     if (!response.ok) { setError(response.error.message); return; }
     const { intent, preferenceSchema } = response.data;
-    const updatedOverrides = Object.fromEntries(Object.entries(overrides).map(([id, value]) => [
+    const updatedOverrides = Object.fromEntries(Object.entries(submittedOverrides).map(([id, value]) => [
       id, intent.preferences[id] ?? intent.constraints[id] ?? value,
     ]));
     const values = { ...updatedOverrides, ...applyPreferenceDefaults(preferenceSchema, intent, updatedOverrides) };
@@ -258,6 +271,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setPlan(null);
     setDiscoveryStages(undefined);
     setLiveAvailability(undefined);
+    setExpandedTitle(false);
     setFreshIds(null);
     setApiRanking(null);
     setRefreshStatus(undefined);
@@ -266,9 +280,12 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   }
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
+      <div className="journey-root" data-theme={themeFor(draftIntent?.domain ?? project?.intent.domain ?? "")}>
       {stage === "entry" ? <IntentEntry value={raw} onChange={setRaw} onSubmit={() => void interpret()} busy={busy} error={error} />
-        : <main className="wrap page-section stack">
+        : <motion.main className="wrap journey-main stack" data-stage={stage}
+          initial={reduceMotion ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
+          transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 28 }}>
           {!hydrated && <p className="row muted" role="status"><CircleNotch className="spinner" size={20} /> Loading your project…</p>}
           {hydrated && !project && <section className="panel empty-state stack">
             <Compass size={35} className="accent-text" /><h1 className="section-heading">Project not found.</h1>
@@ -276,18 +293,24 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
             <Link href="/projects" className="pill">Back to my projects</Link>
           </section>}
           {project && <>
-            <div className="row spread">
+            <div className="row spread project-context">
               <span className="eyebrow accent-text">{labelsFor(project.intent.domain).label} / Your project</span>
               {!busy && stage !== "finding" && (resumeId
                 ? <Link href="/" className="pill"><ArrowLeft size={17} /> New discovery</Link>
                 : <button type="button" className="pill" onClick={reset}><ArrowLeft size={17} /> New discovery</button>)}
             </div>
-            <h1 className="page-heading project-heading">{project.title}</h1>
+            <div className="project-title-row">
+              <h1 id="project-title" className="project-heading" data-expanded={expandedTitle}>{project.title}</h1>
+              <button className="icon-button project-title-toggle" type="button" aria-controls="project-title" aria-expanded={expandedTitle}
+                aria-label={expandedTitle ? "Collapse project title" : "Expand project title"} onClick={() => setExpandedTitle(!expandedTitle)}>
+                <CaretDown size={16} aria-hidden="true" />
+              </button>
+            </div>
             {stage === "preferences" && schema && draftIntent && <AdaptivePreferences intent={draftIntent} schema={schema}
               preferences={preferences} answers={overrides} busy={busy} error={error}
               onPreference={(id, value: PreferenceValue | undefined) => setOverrides((previous) => updatePreference(previous, id, value))}
               onAnswer={(id, value) => setOverrides((previous) => updatePreference(previous, id, value))}
-              onStart={() => void startDiscovery()} />}
+              onStart={(skipOptional) => void startDiscovery(skipOptional)} />}
             {stage === "finding" && plan && <DiscoveryProgress plan={plan} pending />}
             {stage === "results" && <>
               <div className="result-tabs row spread">
@@ -298,17 +321,17 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                 <button type="button" className="pill" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={17} /> {busy ? "Loading preferences…" : "Edit preferences"}</button>
               </div>
               {tab === "discovery" ? <>
-                {liveAvailability && <p className="panel" role="status">{liveAvailability.message}</p>}
+                {liveAvailability && <p className="panel discovery-notice" role="status">{liveAvailability.message}</p>}
                 <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
-                  feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)} />
-                {plan && <details className="executed-plan"><summary>See the discovery plan</summary><DiscoveryProgress plan={plan} pending={false} stages={discoveryStages} /></details>}
+                  feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)}
+                  plan={plan} stages={discoveryStages} />
               </> : <>
                 {error && <p className="panel" role="alert">{error}</p>}
                 {refreshStatus && <p className="muted" role={refreshStatus.error ? "alert" : "status"}>{refreshStatus.text}</p>}
                 {project.outcome ? <OutcomeBoard outcome={project.outcome} content={project.discovery.content}
                   change={(outcome) => updateOutcome(project.id, outcome)} requestAlternative={(id) => react("alternatives", id)}
-                  refresh={() => refreshOutcome(project)} />
+                  refresh={() => refreshOutcome(project)} refine={() => editPreferences(project)} />
                   : <section className="panel empty-state stack">
                     <h2 className="section-heading">Your {outcomeLabels[project.intent.outcomeType].toLowerCase()} starts here.</h2>
                     <p className="muted">{buildError ?? "No outcome has been created yet. Start a blank board and add ideas you want to keep."}</p>
@@ -321,10 +344,11 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
               </>}
             </>}
           </>}
-        </main>}
+        </motion.main>}
       {hydrated && !profile.onboardingCompleted && <OnboardingModal profile={profile} done={completeOnboarding} skip={() => completeOnboarding()} />}
       {reality && <RealityCheckDrawer state={reality.state} retry={() => void openReality(reality.id)}
         close={() => { pendingReality.current?.abort(); setReality(null); }} />}
-    </>
+      </div>
+    </MotionConfig>
   );
 }

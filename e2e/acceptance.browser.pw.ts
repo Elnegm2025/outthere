@@ -58,12 +58,80 @@ async function openOutcome(page: Page, type: string) {
 }
 
 test.describe("§18 cache-backed acceptance journeys", () => {
+  test("Skip optional questions omits selected answers but keeps inferred preferences", async ({ page }) => {
+    await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    await page.getByText("Solo", { exact: true }).click();
+    const budget = page.getByRole("group", { name: "What budget range feels right?" });
+    await budget.getByText("Budget-friendly", { exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Solo", exact: true })).toBeChecked();
+    await expect(budget.getByRole("radio", { name: "Budget-friendly" })).toBeChecked();
+
+    const secondIntentRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/intent") secondIntentRequests.push(request.url());
+    });
+    const discovery = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/discover");
+    await page.getByRole("button", { name: "Skip optional questions" }).click();
+    const { preferences, intent } = (await discovery).postDataJSON();
+    expect(secondIntentRequests).toEqual([]);
+    expect(preferences).toMatchObject({ destination: "Bali", durationDays: 5 });
+    expect(preferences).not.toHaveProperty("companions");
+    expect(preferences).not.toHaveProperty("budget");
+    expect(intent.constraints).not.toHaveProperty("budget");
+  });
+
+  test("Skip optional questions keeps a previously saved blank", async ({ page }) => {
+    await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    const tripLength = page.getByLabel(/Trip length/);
+    await expect(tripLength).toHaveValue("5");
+    await tripLength.fill("");
+    await startDiscovery(page);
+
+    await page.getByRole("button", { name: "Edit preferences", exact: true }).click();
+    await expect(tripLength).toHaveValue("");
+    await tripLength.fill("7");
+    const discovery = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/discover");
+    await page.getByRole("button", { name: "Skip optional questions" }).click();
+    const { preferences, intent } = (await discovery).postDataJSON();
+    expect(preferences.durationDays).toBe("");
+    expect(intent.constraints).not.toHaveProperty("durationDays");
+  });
+
+  test("Skip optional questions bypasses invalid optional values but still validates required fields", async ({ page }) => {
+    await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    const tripLength = page.getByLabel(/Trip length/);
+    const destination = page.getByLabel(/Destination/);
+    const skip = page.getByRole("button", { name: "Skip optional questions" });
+    await tripLength.fill("99");
+    await page.getByRole("button", { name: "Start Discovery" }).click();
+    await expect(tripLength).toBeFocused();
+
+    await destination.fill("");
+    await skip.click();
+    await expect(destination).toBeFocused();
+
+    await destination.fill("Bali");
+    const discovery = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/discover");
+    await skip.click();
+    expect((await discovery).postDataJSON().preferences).toMatchObject({ destination: "Bali", durationDays: 5 });
+  });
+
   test("Bali: inferred preferences, attributed discovery, reranking, Reality Check and a persistent itinerary edit", async ({ page }, info) => {
     await expressIntent(page, "I want five days in Bali for local food and nightlife");
     await expect(page.getByLabel(/Destination/)).toHaveValue("Bali");
     await expect(page.getByLabel(/Trip length/)).toHaveValue("5");
     const { feed, original } = await startDiscovery(page);
     const firstSource = await original.getAttribute("href");
+    const progress = feed.locator(".executed-plan");
+    const summary = progress.locator("summary");
+    await summary.click();
+    await feed.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(original).not.toHaveAttribute("href", firstSource!);
+    await expect(progress).toHaveJSProperty("open", true);
+    await summary.click();
+    await feed.getByRole("button", { name: "Previous", exact: true }).click();
+    await expect(original).toHaveAttribute("href", firstSource!);
+    await expect(progress).toHaveJSProperty("open", false);
     await feed.getByRole("button", { name: "Not my vibe", exact: true }).click();
     await expect(original).not.toHaveAttribute("href", firstSource!);
     const revisedSource = await original.getAttribute("href");

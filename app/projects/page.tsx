@@ -1,20 +1,17 @@
 "use client";
 
 import { ArrowRight, Compass, Folders, Trash } from "@phosphor-icons/react";
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import type { Project } from "@/lib/contracts";
 import { webUrl } from "@/components/discovery/ContentAttribution";
+import { ContentPreview } from "@/components/discovery/ContentPreview";
 import { labelsFor, themeFor } from "@/components/lib/themes";
 import { Overlay } from "@/components/onboarding/Overlay";
 import { useOutthere } from "@/components/providers/OutthereProvider";
 
 function ProjectCard({ project, remove }: { project: Project; remove: () => void }) {
-  const images = project.discovery.content.flatMap((post) => {
-    const image = webUrl(post.thumbnailUrl) ?? webUrl(post.frames[0]?.url);
-    return image ? [{ id: post.id, image }] : [];
-  }).slice(0, 3);
+  const images = project.discovery.content.filter((post) => webUrl(post.thumbnailUrl) || post.frames.some(({ url }) => webUrl(url))).slice(0, 3);
   const items = project.outcome?.sections.reduce((sum, section) => sum + section.items.filter((item) => item.supportingContentIds.length > 0).length, 0) ?? 0;
   const href = `/?project=${encodeURIComponent(project.id)}`;
   return (
@@ -24,7 +21,7 @@ function ProjectCard({ project, remove }: { project: Project; remove: () => void
         <button className="icon-button" type="button" aria-label={`Delete ${project.title}`} onClick={remove}><Trash size={17} /></button>
       </div>
       {images.length ? <div className="project-collage">
-        {images.map(({ id, image }) => <div className="source-thumbnail" key={id}><Image src={image} alt="" fill unoptimized sizes="220px" /></div>)}
+        {images.map((post) => <div className="source-thumbnail" key={post.id}><ContentPreview content={post} sizes="220px" /></div>)}
       </div> : <div className="collage-empty"><Folders size={34} weight="duotone" className="accent-text" /></div>}
       <h2 className="section-heading">{project.title}</h2>
       <p className="muted">{items} {items === 1 ? "item" : "items"} · {project.savedContentIds.length} saved</p>
