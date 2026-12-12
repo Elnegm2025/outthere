@@ -384,6 +384,9 @@ export function mergeOutcomePreservingEdits(
 
   const survivingRebuiltSections = rebuilt.sections.filter((s) => !deletedSectionSet.has(s.id));
   const rebuiltSectionIds = new Set(survivingRebuiltSections.map((s) => s.id));
+  const rebuiltItemIdsBySection = new Map<string, Set<string>>(
+    survivingRebuiltSections.map((s) => [s.id, new Set(s.items.map((item) => item.id))]),
+  );
 
   // If ranking moved a previously kept recommendation into a section the user deleted,
   // rescue it back into its previous surviving section so its custom tasks/edits aren't lost.
@@ -393,10 +396,12 @@ export function mergeOutcomePreservingEdits(
     for (const generatedItem of section.items) {
       if (deletedItemSet.has(generatedItem.id)) continue;
       const targetSectionId = prevItemSectionById.get(generatedItem.id);
-      if (targetSectionId && rebuiltSectionIds.has(targetSectionId)) {
+      const targetIds = targetSectionId ? rebuiltItemIdsBySection.get(targetSectionId) : undefined;
+      if (targetSectionId && targetIds && !targetIds.has(generatedItem.id)) {
         const list = rescuedItemsBySectionId.get(targetSectionId) ?? [];
         list.push(generatedItem);
         rescuedItemsBySectionId.set(targetSectionId, list);
+        targetIds.add(generatedItem.id);
       }
     }
   }
