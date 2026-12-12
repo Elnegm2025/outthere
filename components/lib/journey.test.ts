@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Outcome, Project, SocialContent } from "@/lib/contracts";
 import { interpretIntentSync } from "../../lib/intent/interpreter";
 import { applyReaction } from "../../lib/ranking/reactions";
-import { applyPreferenceDefaults, emptyDiscovery, markdownFor, moveItem, orderContent, rankProject, retainDiscovery } from "./journey";
+import { applyPreferenceDefaults, dedupePreferenceControls, emptyDiscovery, markdownFor, moveItem, orderContent, rankProject, retainDiscovery, shouldSkipPreferences, updatePreference } from "./journey";
 import { refreshProjectOutcome, selectOutcomeSource, separatePersonalNotes } from "./outcomeEvidence";
 import type { OutcomeWithNotes } from "./outcomeEvidence";
 import { themeFor } from "./themes";
@@ -39,6 +39,48 @@ describe("project journey helpers", () => {
     expect(applyPreferenceDefaults(preferenceSchema, { ...intent, preferences: { durationDays: 7 } }, {
       destination: "Lombok",
     })).toMatchObject({ destination: "Lombok", durationDays: 7 });
+  });
+
+  it.each([
+    "Plan a slow Bali escape with beautiful landscapes and locally owned places to stay.",
+    "I want a Japandi living room makeover",
+    "Plan an unusual date night",
+  ])("shows only one input per question for %s", (rawIntent) => {
+    const { intent, preferenceSchema } = interpretIntentSync({ rawIntent });
+    const { controls, clarifications } = dedupePreferenceControls(preferenceSchema, intent.clarifications);
+    const ids = [...controls, ...clarifications].map(({ id }) => id);
+    expect(ids.filter((id) => id === "budget")).toHaveLength(1);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("keeps an overlapping required control and handles empty inputs", () => {
+    const { intent, preferenceSchema } = interpretIntentSync({ rawIntent: "Plan a trip" });
+    const { controls, clarifications } = dedupePreferenceControls(preferenceSchema, [
+      { id: "destination", question: "Where?", options: [] },
+    ]);
+    expect(controls.find(({ id }) => id === "destination")?.required).toBe(true);
+    expect(clarifications).toEqual([]);
+    expect(shouldSkipPreferences({ ...intent, clarifications }, preferenceSchema, { destination: "   " })).toBe(false);
+    expect(dedupePreferenceControls({ controls: [] }, [])).toEqual({ controls: [], clarifications: [] });
+  });
+
+  it("skips only when required values and clarifications are resolved", () => {
+    const { intent, preferenceSchema } = interpretIntentSync({ rawIntent: "Plan five days in Bali focused on nightlife" });
+    expect(shouldSkipPreferences(intent, preferenceSchema, {})).toBe(false);
+    expect(shouldSkipPreferences(intent, preferenceSchema, { budget: "moderate" })).toBe(true);
+    expect(shouldSkipPreferences(intent, preferenceSchema, { budget: "moderate", destination: "" })).toBe(false);
+  });
+
+  it("updates one answer at a time, preserving prefilled, other edited, and deliberately cleared values", () => {
+    const { intent, preferenceSchema } = interpretIntentSync({
+      rawIntent: "Plan five days in Bali with friends focused on food under USD 800",
+    });
+    const initial = { budget: "luxury", pace: "relaxed" };
+    const overrides = updatePreference(updatePreference(initial, "durationDays", 6), "budget");
+    expect(initial).toEqual({ budget: "luxury", pace: "relaxed" });
+    expect(applyPreferenceDefaults(preferenceSchema, intent, overrides)).toMatchObject({
+      destination: "Bali", durationDays: 6, budget: "", pace: "relaxed", companions: "friends", interests: ["food"],
+    });
   });
 
   it("ranks the serialized project after a reaction and handles no posts", () => {
