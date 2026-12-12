@@ -47,6 +47,14 @@ const CONSTRAINT_KEYS = new Set([
   "focus",
 ]);
 
+function boundExtractedValues(values: PreferenceValues): PreferenceValues {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [
+    key,
+    typeof value === "string" ? value.slice(0, 200).trimEnd()
+      : Array.isArray(value) ? value.slice(0, 24).map((item) => item.slice(0, 200).trimEnd()) : value,
+  ]));
+}
+
 function formatGoal(rawIntent: string): string {
   const cleaned = rawIntent
     .trim()
@@ -149,6 +157,8 @@ function buildIntent(
   if (money.accommodationBudget && !money.budget) delete extracted.constraints.budget;
   Object.assign(extracted.constraints, money);
   if (exclusions.length) extracted.constraints.exclusions = exclusions;
+  extracted.constraints = boundExtractedValues(extracted.constraints);
+  extracted.preferences = boundExtractedValues(extracted.preferences);
   const baseSchema = domain.buildPreferenceSchema(extracted, {
     ...extracted.constraints,
     ...extracted.preferences,
@@ -186,22 +196,24 @@ function buildIntent(
     ...preferenceSchema.controls.filter(({ id, required }) => required && !hasPreferenceValue(merged[id])).map(({ id }) => id),
   ])];
   const exclusionsNote = Array.isArray(merged.exclusions) ? merged.exclusions.join("; ") : "";
-  const discoveryTasks = domain.buildDiscoveryTasks(rawIntent, extracted, merged).map((task) => exclusionsNote ? {
+  const discoveryTasks = domain.buildDiscoveryTasks(rawIntent, extracted, merged).map((task) => ({
     ...task,
-    objective: `${task.objective} Honor exclusions: ${exclusionsNote}.`,
-  } : task);
+    label: task.label.slice(0, 300).trimEnd(),
+    objective: (exclusionsNote ? `${task.objective} Honor exclusions: ${exclusionsNote}.` : task.objective).slice(0, 500).trimEnd(),
+    queries: task.queries.map((query) => ({ ...query, text: query.text.slice(0, 500).trimEnd() })),
+  }));
   const confidence = computeConfidence(domain, score, constraints, preferences, clarifications.length);
 
   const intent: Intent = {
     rawIntent,
-    goal: formatGoal(rawIntent),
+    goal: formatGoal(rawIntent).slice(0, 500).trimEnd(),
     domain: domain.id,
     context: [
       extracted.context,
       constraints.budgetText ? `Budget: ${constraints.budgetText}` : undefined,
       constraints.accommodationBudgetText ? `Accommodation budget: ${constraints.accommodationBudgetText}` : undefined,
       exclusionsNote || undefined,
-    ].filter(Boolean).join(" · ") || undefined,
+    ].filter(Boolean).join(" · ").slice(0, 1000).trimEnd() || undefined,
     constraints,
     preferences,
     discoveryTasks,

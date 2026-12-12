@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { discoverRequest } from "../discovery/request";
 import { interpretIntent, interpretIntentSync, refineIntent } from "./interpreter";
 
 const baliWithBudget = "I want to spend four days in Bali with friends, focused on beach clubs and nightlife, with a budget of AED 5,000.";
@@ -18,6 +19,19 @@ describe("custom natural-language intentions", () => {
       domain: "product_comparison",
       outcomeType: "comparison_board",
     });
+  });
+
+  it("keeps long extracted exclusions and other free text within discovery request limits", () => {
+    const { intent } = interpretIntentSync({
+      rawIntent: `Plan a trip to ${"B" + "a".repeat(250)} without ${"crowds ".repeat(60)}, excluding ${"queues ".repeat(30)}.`,
+    });
+    expect(intent.constraints.destination).toHaveLength(200);
+    expect(intent.constraints.exclusions).toEqual([
+      expect.stringMatching(/^without crowds/), expect.stringMatching(/^excluding queues/),
+    ]);
+    const exclusions = intent.constraints.exclusions as string[];
+    expect(exclusions.every((item) => item.length <= 200)).toBe(true);
+    expect(discoverRequest({ intent, preferences: {} })).toBe(true);
   });
 
   it("identifies the Bali trip's group, budget, and nightlife priorities without re-asking", () => {
