@@ -3,7 +3,7 @@ import type { DiscoveryTask, OrianeAdapter } from "../contracts";
 import type { DiscoveryAccess } from "../cache/budget";
 import { cachedSearch, cachedSources, seededSources } from "../cache/oriane";
 import { LiveUnavailable, type SharedCache } from "../cache/serverless-ledger";
-import { matchTask, normalized, substantive, terms } from "../discovery/relevance";
+import { matchTask, normalized, substantive, terms, type EvidenceTask } from "../discovery/relevance";
 import type { Oriane } from "./client";
 import { publicRow, toSocialContent, type OrianeRow, type Source } from "./content";
 
@@ -32,8 +32,8 @@ function textFor(row: OrianeRow) {
     .flatMap((text) => text ? [text.slice(0, 12_000)] : []);
 }
 
-function scores(task: DiscoveryTask, row: OrianeRow) {
-  return Math.max(0, ...textFor(row).map((text) => matchTask(task, text)?.score ?? 0));
+function scores(task: EvidenceTask, row: OrianeRow, includeInstructional = true) {
+  return Math.max(0, ...textFor(row).map((text) => matchTask(task, text, includeInstructional)?.score ?? 0));
 }
 
 function hasFull(row: OrianeRow) {
@@ -104,7 +104,7 @@ function fulfilled<T>(results: PromiseSettledResult<T[]>[]) {
 }
 
 export async function retrieveTasks(
-  tasks: DiscoveryTask[],
+  tasks: EvidenceTask[],
   client?: Oriane,
   { exclude = new Set<string>(), minimumCached = 2, visualContext = "", scope, report, access }:
     { exclude?: Set<string>; minimumCached?: number; visualContext?: string; scope?: RetrievalScope; report?: RetrievalReport; access?: DiscoveryAccess } = {},
@@ -152,7 +152,7 @@ export async function retrieveTasks(
   const visuals = new Set(visual.map(({ row }) => row.id));
   const shortlist = baseRows.filter(({ row }) => !cachedIds.has(row.id)).map((source) => ({
     id: source.row.id,
-    score: Math.max(0, ...tasks.map((task) => scores(task, source.row))) + (visuals.has(source.row.id) ? 0.15 : 0),
+    score: Math.max(0, ...tasks.map((task) => scores(task, source.row, false))) + (visuals.has(source.row.id) ? 0.15 : 0),
   })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map(({ id }) => id).sort();
   const full = shortlist.length ? await settle([cachedSearch(`full:${JSON.stringify(shortlist)}`, async () => {
     const result = await (await getClient()).search({ operator: "and", filters: { id: { includes: shortlist, operator: "and" } } }, shortlist.length, "full");
