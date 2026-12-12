@@ -13,3 +13,16 @@ The references below informed specific interaction and composition choices, not 
 | TikTok — [Reaction feedback](https://mobbin.com/screens/d9cd9f88-0df3-4966-982c-a863f786e29b) | Confirm real changes to the feed with explicit feedback such as “You'll see fewer posts like this.” |
 | Airbnb — [Experiences filters](https://mobbin.com/flows/e3c455eb-6464-4a2a-b987-8f6e109818a0) | Render adaptive preferences as segmented pills and range or numeric controls, with a sticky discovery CTA. |
 | Airbnb — [Stays filters and empty state](https://mobbin.com/flows/180d18e1-c4d5-44bd-b28d-8f8daeb479df) | Make filters scannable with icon chips, and give empty states recovery actions instead of leaving a dead end. |
+
+## Starter-prompt illustrations
+
+These are static prompt-card illustrations, never social discovery results, creator posts, or supporting evidence. The photos are from Unsplash and used under the [Unsplash License](https://unsplash.com/license), which permits copying, modifying, and using the photos, including commercially, without required attribution. The links below identify the source images.
+
+| Local asset | Unsplash source image |
+| --- | --- |
+| `public/intent-bali.jpg` | [Bali escape](https://images.unsplash.com/photo-1537996194471-e657df975ab4) |
+| `public/intent-interior.jpg` | [Japandi apartment redesign](https://images.unsplash.com/photo-1600210492486-724fe5c67fb0) |
+| `public/intent-date.jpg` | [Unforgettable date night](https://images.unsplash.com/photo-1517248135467-4c7edcad34c4) |
+| `public/intent-style.jpg` | [Personal style refresh](https://images.unsplash.com/photo-1483985988355-763728e1935b) |
+| `public/intent-cooking.jpg` | [Learn Italian cooking](https://images.unsplash.com/photo-1551183053-bf91a1d81141) |
+| `public/intent-weekend.jpg` | [Weekend plans](https://images.unsplash.com/photo-1470252649378-9c29740c9fa8) |

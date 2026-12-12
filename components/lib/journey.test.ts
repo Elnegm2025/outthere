@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Outcome, SocialContent } from "@/lib/contracts";
 import { applyPreferenceDefaults, emptyDiscovery, markdownFor, moveItem, orderContent, retainDiscovery } from "./journey";
+import { selectOutcomeSource, separatePersonalNotes } from "./outcomeEvidence";
 import { themeFor } from "./themes";
 
 function post(id: string): SocialContent {
@@ -52,6 +53,34 @@ describe("project journey helpers", () => {
     };
     expect(markdownFor(outcome, (id) => `example.com/${id}`)).toContain("- [x] Make dough\n\n  Sources: example.com/p1");
     expect(markdownFor({ ...outcome, sections: [] }, (id) => id)).toBe("# Learn to cook");
+  });
+
+  it("defaults to the first supporting post and rejects a missing collection", () => {
+    const sources = [post("first"), post("second")];
+    expect(selectOutcomeSource(sources, "")).toBe(sources[0]);
+    expect(selectOutcomeSource(sources, "removed")).toBe(sources[0]);
+    expect(selectOutcomeSource(sources, "second")).toBe(sources[1]);
+    expect(selectOutcomeSource([], "removed")).toBeUndefined();
+  });
+
+  it("separates legacy unsourced items from evidence-backed items without losing note text", () => {
+    const sourced = { id: "kept", title: "Pasta", supportingContentIds: ["p1"], tasks: [] };
+    const unsourced = {
+      id: "legacy", title: "Remember lemons", description: "Buy locally", supportingContentIds: [],
+      tasks: [{ id: "task", title: "Get two", completed: true, supportingContentIds: [] }],
+    };
+    const original = {
+      id: "board", type: "learning_journey" as const, title: "Italian cooking",
+      personalNotes: [{ id: "note", text: "My note" }],
+      sections: [{ id: "section", title: "Ingredients", items: [sourced, unsourced], supportingContentIds: [] }],
+    };
+    const normalized = separatePersonalNotes(original);
+    expect(normalized.sections[0].items).toEqual([sourced]);
+    expect(normalized.personalNotes).toEqual([
+      { id: "note", text: "My note" }, { id: "legacy", text: "Remember lemons\nBuy locally\n[x] Get two" },
+    ]);
+    expect(original.sections[0].items).toHaveLength(2);
+    expect(separatePersonalNotes(normalized)).toEqual(normalized);
   });
 
   it("maps open-ended domains without assigning a theme to unrelated words", () => {

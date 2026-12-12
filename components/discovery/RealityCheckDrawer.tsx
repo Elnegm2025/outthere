@@ -3,7 +3,8 @@
 import { CircleNotch, ShieldCheck, X } from "@phosphor-icons/react";
 import type { Evidence, RealityCheckResult } from "@/lib/contracts";
 import { Overlay } from "@/components/onboarding/Overlay";
-import { ContentCard, webUrl } from "./ContentCard";
+import { webUrl } from "./ContentAttribution";
+import { ContentCard } from "./ContentCard";
 
 const kindLabels: Record<Evidence["kind"], string> = {
   observed: "Observed",

@@ -2,9 +2,12 @@
 
 import { ArrowDown, ArrowUp, Clipboard, DownloadSimple, Plus, Shuffle, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
-import type { Outcome, OutcomeItem, OutcomeSection, SocialContent } from "@/lib/contracts";
-import { ContentCard, creatorLabel, webUrl } from "@/components/discovery/ContentCard";
+import type { OutcomeItem, OutcomeSection, SocialContent } from "@/lib/contracts";
+import { creatorLabel, webUrl } from "@/components/discovery/ContentAttribution";
+import { ContentCard } from "@/components/discovery/ContentCard";
 import { markdownFor, moveItem } from "@/components/lib/journey";
+import { selectOutcomeSource, separatePersonalNotes } from "@/components/lib/outcomeEvidence";
+import type { OutcomeWithNotes, PersonalNote } from "@/components/lib/outcomeEvidence";
 import { outcomeLabels } from "@/components/lib/themes";
 
 function EvidenceCards({ ids, content }: { ids: string[]; content: SocialContent[] }) {
@@ -24,23 +27,23 @@ function EvidenceCards({ ids, content }: { ids: string[]; content: SocialContent
 
 function AddItem({ content, add }: { content: SocialContent[]; add: (item: OutcomeItem) => void }) {
   const [title, setTitle] = useState("");
-  const [source, setSource] = useState("");
+  const [selected, setSelected] = useState("");
+  const source = selectOutcomeSource(content, selected);
   return (
     <form className="stack add-item" onSubmit={(event) => {
       event.preventDefault();
-      if (!title.trim()) return;
-      add({ id: crypto.randomUUID(), title: title.trim(), supportingContentIds: source ? [source] : [], tasks: [] });
+      if (!title.trim() || !source) return;
+      add({ id: crypto.randomUUID(), title: title.trim(), supportingContentIds: [source.id], tasks: [] });
       setTitle("");
-      setSource("");
+      setSelected("");
     }}>
       <label className="field-label">New item <input className="field" placeholder="Something worth keeping" value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
-      {content.length > 0 && <label className="field-label">Supporting post
-        <select className="field" value={source} onChange={(event) => setSource(event.target.value)}>
-          <option value="">No supporting post</option>
+      {source ? <label className="field-label">Supporting post (required)
+        <select className="field" value={source.id} required onChange={(event) => setSelected(event.target.value)}>
           {content.map((post) => <option key={post.id} value={post.id}>{creatorLabel(post)} · {post.platform}{post.captionExcerpt ? ` — ${post.captionExcerpt.slice(0, 55)}` : ""}</option>)}
         </select>
-      </label>}
-      <div><button className="pill" disabled={!title.trim()}><Plus size={17} /> Add item</button></div>
+      </label> : <p className="muted">Discover a supporting post before adding an outcome item. You can add an unsourced personal note below.</p>}
+      <div><button className="pill" disabled={!title.trim() || !source}><Plus size={17} /> Add item</button></div>
     </form>
   );
 }
@@ -91,14 +94,45 @@ function BoardItem({ item, index, section, content, template, change, remove, mo
   );
 }
 
-export function OutcomeBoard({ outcome, content, change, requestAlternative }: {
-  outcome: Outcome; content: SocialContent[]; change: (outcome: Outcome) => void; requestAlternative: (id: string) => void;
+function PersonalNotes({ notes, change }: { notes: PersonalNote[]; change: (notes: PersonalNote[]) => void }) {
+  const [draft, setDraft] = useState("");
+  return (
+    <section className="outcome-section stack">
+      <h3>Personal notes (unsourced)</h3>
+      <p className="muted">For your own thoughts. These notes aren’t evidence-backed outcome items.</p>
+      {notes.length > 0 && <ul className="stack">
+        {notes.map((note) => (
+          <li className="board-item row spread" key={note.id}>
+            <p className="personal-note">{note.text}</p>
+            <button type="button" className="icon-button" aria-label="Remove personal note"
+              onClick={() => change(notes.filter(({ id }) => id !== note.id))}><Trash size={16} /></button>
+          </li>
+        ))}
+      </ul>}
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        if (!draft.trim()) return;
+        change([...notes, { id: crypto.randomUUID(), text: draft.trim() }]);
+        setDraft("");
+      }}>
+        <label className="field-label">New personal note
+          <textarea className="field" value={draft} required onChange={(event) => setDraft(event.target.value)} />
+        </label>
+        <div><button className="pill" disabled={!draft.trim()}><Plus size={17} /> Add note</button></div>
+      </form>
+    </section>
+  );
+}
+
+export function OutcomeBoard({ outcome: storedOutcome, content, change, requestAlternative }: {
+  outcome: OutcomeWithNotes; content: SocialContent[]; change: (outcome: OutcomeWithNotes) => void; requestAlternative: (id: string) => void;
 }) {
   const [exportStatus, setExportStatus] = useState("");
+  const { personalNotes, ...outcome } = separatePersonalNotes(storedOutcome);
   const template = outcome.type === "itinerary" ? "timeline" : outcome.type === "mood_board" ? "masonry" : "plan";
 
   function changeSection(section: OutcomeSection) {
-    change({ ...outcome, sections: outcome.sections.map((entry) => entry.id === section.id ? section : entry) });
+    change({ ...outcome, personalNotes, sections: outcome.sections.map((entry) => entry.id === section.id ? section : entry) });
   }
 
   async function copyMarkdown() {
@@ -108,7 +142,8 @@ export function OutcomeBoard({ outcome, content, change, requestAlternative }: {
         const link = webUrl(post?.originalUrl);
         return link ? `<${link}>` : post ? `${creatorLabel(post)} (${post.platform}; link unavailable)` : "Source unavailable";
       });
-      await navigator.clipboard.writeText(markdown);
+      const notes = personalNotes.length ? `\n\n## Personal notes (unsourced)\n\n${personalNotes.map(({ text }) => text).join("\n\n")}` : "";
+      await navigator.clipboard.writeText(markdown + notes);
       setExportStatus("Markdown copied.");
     } catch {
       setExportStatus("Could not copy Markdown. Download JSON instead.");
@@ -120,7 +155,7 @@ export function OutcomeBoard({ outcome, content, change, requestAlternative }: {
       ...section.supportingContentIds,
       ...section.items.flatMap((item) => [...item.supportingContentIds, ...item.tasks.flatMap((task) => task.supportingContentIds)]),
     ]));
-    const blob = new Blob([JSON.stringify({ outcome, content: content.filter((post) => ids.has(post.id)) }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ outcome, personalNotes, content: content.filter((post) => ids.has(post.id)) }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -147,7 +182,7 @@ export function OutcomeBoard({ outcome, content, change, requestAlternative }: {
       {outcome.sections.length === 0 && <div className="stack">
         <p className="muted">There are no sections on this board yet.</p>
         <div><button type="button" className="pill" onClick={() => change({
-          ...outcome, sections: [{ id: crypto.randomUUID(), title: "Ideas worth keeping", items: [], supportingContentIds: [] }],
+          ...outcome, personalNotes, sections: [{ id: crypto.randomUUID(), title: "Ideas worth keeping", items: [], supportingContentIds: [] }],
         })}><Plus size={17} /> Add a section</button></div>
       </div>}
       {outcome.sections.map((section) => (
@@ -167,6 +202,7 @@ export function OutcomeBoard({ outcome, content, change, requestAlternative }: {
           <AddItem content={content} add={(item) => changeSection({ ...section, items: [...section.items, item] })} />
         </section>
       ))}
+      <PersonalNotes notes={personalNotes} change={(notes) => change({ ...outcome, personalNotes: notes })} />
     </section>
   );
 }

@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, BookmarkSimple, Compass,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkSimple, Compass,
   FilmSlate, Heart, Play, Shuffle, SlidersHorizontal, Sparkle, ThumbsDown, WarningCircle,
 } from "@phosphor-icons/react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { ContentAnalysis, ReactionType, SocialContent, SocialPlatform } from "@/lib/contracts";
-import { creatorLabel, webUrl } from "./ContentCard";
+import { ContentAttribution, creatorLabel, webUrl } from "./ContentAttribution";
 
 const actions = [
   { type: "love", label: "Love it", Icon: Heart },
@@ -23,8 +23,6 @@ const embedHosts: Record<SocialPlatform, string[]> = {
   tiktok: ["tiktok.com", "www.tiktok.com"],
   youtube: ["youtube.com", "www.youtube.com", "www.youtube-nocookie.com"],
 };
-const viewCount = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 
 function timeLabel(seconds: number) {
   const whole = Math.max(0, Math.floor(seconds));
@@ -45,14 +43,17 @@ function VideoPost({ content, index, total, saved, reaction, move }: {
   const frame = selectedFrame === null ? undefined : content.frames[selectedFrame];
   const thumb = webUrl(frame?.url) ?? webUrl(content.thumbnailUrl) ?? webUrl(content.frames[0]?.url);
   const embed = platformEmbed(content);
-  const original = webUrl(content.originalUrl);
-  const timestamp = new Date(content.publishedAt);
   const handle = creatorLabel(content);
+  const showingEmbed = playing && !!embed;
+  const attribution = <>
+    <ContentAttribution content={content} />
+    {content.captionExcerpt && <p className="caption-clamp">{content.captionExcerpt}</p>}
+  </>;
   return (
     <div className="stack">
       <div className="viewer-layout">
         <div className="vertical-player">
-          {playing && embed ? <iframe
+          {showingEmbed ? <iframe
             src={embed} title={`${content.platform} post by ${handle}`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen referrerPolicy="strict-origin-when-cross-origin"
           /> : <>
@@ -60,13 +61,7 @@ function VideoPost({ content, index, total, saved, reaction, move }: {
               : <p className="media-missing stack"><FilmSlate size={31} /> Preview unavailable</p>}
             {embed && <button type="button" className="pill play-button" onClick={() => { setSelectedFrame(null); setPlaying(true); }}><Play weight="fill" size={18} /> Play original embed</button>}
           </>}
-          {!(playing && embed) && (
-            <div className="player-attribution">
-              <div className="row"><span className="tag">{content.platform}</span><span className="tag">{content.provenance.mode === "live" ? "Live" : "Cached"}</span></div>
-              <p><strong>{handle}</strong>{content.creator.displayName && content.creator.handle && <> · {content.creator.displayName}</>}</p>
-              {content.captionExcerpt && <p className="caption-clamp">{content.captionExcerpt}</p>}
-            </div>
-          )}
+          {!showingEmbed && <div className="player-attribution">{attribution}</div>}
         </div>
         <div className="reaction-rail" role="group" aria-label="React to this post">
           {actions.map(({ type, label, Icon }) => (
@@ -77,15 +72,7 @@ function VideoPost({ content, index, total, saved, reaction, move }: {
           ))}
         </div>
       </div>
-      <div className="row spread">
-        <p className="row muted">
-          {playing && <><strong>{handle}</strong><span className="tag">{content.platform}</span><span className="tag">{content.provenance.mode === "live" ? "Live" : "Cached"}</span></>}
-          <span>{viewCount.format(content.viewsCount)} views</span>
-          {Number.isFinite(timestamp.getTime()) && <time dateTime={content.publishedAt}>{dateFormat.format(timestamp)}</time>}
-        </p>
-        {original && <a href={original} target="_blank" rel="noreferrer" className="row">View original <ArrowUpRight size={16} /></a>}
-      </div>
-      {playing && content.captionExcerpt && <p className="muted">{content.captionExcerpt}</p>}
+      {showingEmbed && <div className="stack">{attribution}</div>}
       {content.frames.length > 0 && (
         <div className="stack">
           <h3 className="eyebrow">Frames from the source</h3>

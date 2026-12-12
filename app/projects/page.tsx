@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import type { Project } from "@/lib/contracts";
-import { webUrl } from "@/components/discovery/ContentCard";
+import { webUrl } from "@/components/discovery/ContentAttribution";
 import { labelsFor, themeFor } from "@/components/lib/themes";
 import { Overlay } from "@/components/onboarding/Overlay";
 import { useOutthere } from "@/components/providers/OutthereProvider";
@@ -15,7 +15,7 @@ function ProjectCard({ project, remove }: { project: Project; remove: () => void
     const image = webUrl(post.thumbnailUrl) ?? webUrl(post.frames[0]?.url);
     return image ? [{ id: post.id, image }] : [];
   }).slice(0, 3);
-  const items = project.outcome?.sections.reduce((sum, section) => sum + section.items.length, 0) ?? 0;
+  const items = project.outcome?.sections.reduce((sum, section) => sum + section.items.filter((item) => item.supportingContentIds.length > 0).length, 0) ?? 0;
   const href = `/?project=${encodeURIComponent(project.id)}`;
   return (
     <article className="panel project-card stack" data-theme={themeFor(project.intent.domain)}>
