@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Outcome, SocialContent } from "@/lib/contracts";
-import { applyPreferenceDefaults, emptyDiscovery, markdownFor, moveItem, orderContent, retainDiscovery } from "./journey";
-import { selectOutcomeSource, separatePersonalNotes } from "./outcomeEvidence";
+import type { Outcome, Project, SocialContent } from "@/lib/contracts";
+import { interpretIntentSync } from "../../lib/intent/interpreter";
+import { applyReaction } from "../../lib/ranking/reactions";
+import { applyPreferenceDefaults, emptyDiscovery, markdownFor, moveItem, orderContent, rankProject, retainDiscovery } from "./journey";
+import { refreshProjectOutcome, selectOutcomeSource, separatePersonalNotes } from "./outcomeEvidence";
+import type { OutcomeWithNotes } from "./outcomeEvidence";
 import { themeFor } from "./themes";
 
 function post(id: string): SocialContent {
@@ -12,13 +15,68 @@ function post(id: string): SocialContent {
   };
 }
 
+function projectWithPosts(): Project {
+  const { intent } = interpretIntentSync({ rawIntent: "Plan 5 days in Bali" });
+  return {
+    id: "bali", title: "Bali", intent, preferences: {},
+    discovery: { ...emptyDiscovery, content: [post("a"), post("b"), post("c")] },
+    reactions: [], savedContentIds: [], outcome: null, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+  };
+}
+
 describe("project journey helpers", () => {
   it("applies explicit false and zero overrides while only passing current schema fields", () => {
     expect(applyPreferenceDefaults({ controls: [
       { id: "quiet", label: "Quiet", type: "toggle" },
       { id: "budget", label: "Budget", type: "number" },
-    ] }, { quiet: true, budget: 30, irrelevant: "never" }, { quiet: false, budget: 0 })).toEqual({ quiet: false, budget: 0 });
-    expect(applyPreferenceDefaults({ controls: [] }, { irrelevant: 1 }, {})).toEqual({});
+    ] }, { constraints: { quiet: true, irrelevant: "never" }, preferences: { budget: 30 } }, { quiet: false, budget: 0 })).toEqual({ quiet: false, budget: 0 });
+    expect(applyPreferenceDefaults({ controls: [] }, { constraints: { irrelevant: 1 }, preferences: {} }, {})).toEqual({});
+  });
+
+  it("prepopulates the shared interpreter's Bali destination and duration", () => {
+    const { intent, preferenceSchema } = interpretIntentSync({ rawIntent: "Plan 5 days in Bali" });
+    expect(applyPreferenceDefaults(preferenceSchema, intent, {})).toMatchObject({ destination: "Bali", durationDays: 5 });
+    expect(applyPreferenceDefaults(preferenceSchema, { ...intent, preferences: { durationDays: 7 } }, {
+      destination: "Lombok",
+    })).toMatchObject({ destination: "Lombok", durationDays: 7 });
+  });
+
+  it("ranks the serialized project after a reaction and handles no posts", () => {
+    const project = projectWithPosts();
+    const [first] = rankProject(project);
+    const rejected = applyReaction(project, {
+      id: "reject", type: "not_my_vibe", contentId: first.contentId, createdAt: "2026-01-02",
+    });
+    expect(rankProject(JSON.parse(JSON.stringify(rejected)))[0].contentId).not.toBe(first.contentId);
+    expect(rankProject({ ...project, discovery: emptyDiscovery })).toEqual([]);
+  });
+
+  it("refreshes from real sources while preserving replacements, completion, order, removals and personal notes", () => {
+    const project = projectWithPosts();
+    const { outcome: previous } = refreshProjectOutcome(project);
+    const [first, second, third] = previous.sections.flatMap(({ items }) => items);
+    const firstSectionId = previous.sections.find(({ items }) => items.some(({ id }) => id === first.id))!.id;
+    const personalNotes = [{ id: "note", text: "Book time off" }];
+    const outcome: OutcomeWithNotes = {
+      ...previous, personalNotes, removedItemIds: [third.id], itemOrder: { [firstSectionId]: [first.id] },
+      sections: previous.sections.map((section) => ({
+        ...section,
+        items: section.items.filter(({ id }) => id !== third.id).map((item) => item.id === first.id
+          ? { ...item, origin: "user", title: "My replacement", supportingContentIds: ["c"], tasks: [] }
+          : { ...item, tasks: item.tasks.map((task) => ({ ...task, completed: true })) }),
+      })),
+    };
+    const { outcome: updated } = refreshProjectOutcome({
+      ...project, outcome, discovery: { ...project.discovery, content: [...project.discovery.content, post("new")] },
+    });
+    const items = updated.sections.flatMap(({ items }) => items);
+    expect(updated.personalNotes).toEqual(personalNotes);
+    expect(updated.sections.find(({ id }) => id === firstSectionId)?.items[0].id).toBe(first.id);
+    expect(items.find(({ id }) => id === first.id)).toMatchObject({ title: "My replacement", supportingContentIds: ["c"] });
+    expect(items.find(({ id }) => id === second.id)?.tasks[0].completed).toBe(true);
+    expect(items.some(({ id }) => id === third.id)).toBe(false);
+    expect(items.some(({ supportingContentIds }) => supportingContentIds.includes("new"))).toBe(true);
+    expect(() => refreshProjectOutcome({ ...project, outcome, discovery: emptyDiscovery })).toThrow("Discover a supporting post");
   });
 
   it("orders genuine results by their rank while ignoring unknown ranking IDs", () => {

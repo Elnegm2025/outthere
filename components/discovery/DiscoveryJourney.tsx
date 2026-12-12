@@ -2,15 +2,16 @@
 
 import { ArrowLeft, CircleNotch, Compass, Plus, SlidersHorizontal } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
-  DiscoveryPlan, Intent, PreferenceSchema, PreferenceValue, PreferenceValues, Project, Reaction, ReactionType, SocialContent,
+  DiscoveryPlan, Intent, PreferenceSchema, PreferenceValue, PreferenceValues, Project, RankedContent, Reaction, ReactionType,
 } from "@/lib/contracts";
 import { buildOutcome } from "@/lib/outcome/builder";
 import { AdaptivePreferences } from "@/components/intent/AdaptivePreferences";
 import { IntentEntry } from "@/components/intent/IntentEntry";
 import { postDiscover, postIntent, postRealityCheck } from "@/components/lib/api";
-import { applyPreferenceDefaults, emptyDiscovery, orderContent, retainDiscovery } from "@/components/lib/journey";
+import { applyPreferenceDefaults, emptyDiscovery, orderContent, rankProject, retainDiscovery } from "@/components/lib/journey";
+import { refreshProjectOutcome } from "@/components/lib/outcomeEvidence";
 import { labelsFor, outcomeLabels } from "@/components/lib/themes";
 import { OnboardingModal } from "@/components/onboarding/OnboardingModal";
 import { OutcomeBoard } from "@/components/outcome/OutcomeBoard";
@@ -25,7 +26,7 @@ type Stage = "entry" | "preferences" | "finding" | "results";
 export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: string | null; startOnOutcome: boolean }) {
   const {
     hydrated, profile, projects, completeOnboarding, createOrUpdateProject, changeProject,
-    setActiveProjectId, addReaction, toggleSaveContent, updateOutcome,
+    setActiveProjectId, reactToContent, updateOutcome,
   } = useOutthere();
   const [projectId, setProjectId] = useState(resumeId);
   const [stage, setStage] = useState<Stage>(resumeId ? "results" : "entry");
@@ -34,18 +35,27 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   const [schema, setSchema] = useState<PreferenceSchema | null>(null);
   const [draftIntent, setDraftIntent] = useState<Intent | null>(null);
   const [preferences, setPreferences] = useState<PreferenceValues>({});
+  const [overrides, setOverrides] = useState<PreferenceValues>({});
   const [answers, setAnswers] = useState<PreferenceValues>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [buildError, setBuildError] = useState<string>();
+  const [refreshStatus, setRefreshStatus] = useState<{ text: string; error?: boolean }>();
   const [plan, setPlan] = useState<DiscoveryPlan | null>(null);
-  const [feed, setFeed] = useState<SocialContent[] | null>(null);
+  const [freshIds, setFreshIds] = useState<string[] | null>(null);
+  const [apiRanking, setApiRanking] = useState<RankedContent[] | null>(null);
   const [feedVersion, setFeedVersion] = useState(0);
   const [feedback, setFeedback] = useState<{ text: string } | null>(null);
   const [reality, setReality] = useState<{ id: string; state: RealityState } | null>(null);
   const pending = useRef<AbortController | null>(null);
   const pendingReality = useRef<AbortController | null>(null);
   const project = projects.find((item) => item.id === projectId);
+  const rankedFeed = useMemo(() => {
+    if (!project) return [];
+    const ranking = apiRanking ?? rankProject(project);
+    const content = freshIds === null ? project.discovery.content : project.discovery.content.filter(({ id }) => freshIds.includes(id));
+    return orderContent(content, ranking);
+  }, [apiRanking, freshIds, project]);
 
   useEffect(() => {
     setActiveProjectId(projectId);
@@ -67,10 +77,12 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setBusy(false);
     if (!response.ok) { setError(response.error.message); return; }
     const { intent, preferenceSchema } = response.data;
-    const values = applyPreferenceDefaults(preferenceSchema, intent.preferences, existing?.preferences ?? {});
+    const savedValues = existing?.preferences ?? {};
+    const values = applyPreferenceDefaults(preferenceSchema, intent, savedValues);
     setSchema(preferenceSchema);
     setDraftIntent(intent);
     setPreferences(values);
+    setOverrides(savedValues);
     const existingAnswers = intent.clarifications.flatMap(({ id, options }) => {
       const value = existing?.intent.constraints[id];
       return options.some((option) => option.value === value) ? [[id, value]] : [];
@@ -88,17 +100,18 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setStage("preferences");
   }
 
-  async function discover(current: Project, intent: Intent, values: PreferenceValues, reactions = current.reactions) {
+  async function discover(current: Project, intent: Intent, values: PreferenceValues) {
     if (pending.current) return;
     const request = new AbortController();
     pending.current = request;
     changeProject(current.id, (stored) => ({ ...stored, intent, preferences: values }));
     setError(undefined);
     setTab("discovery");
-    setFeed(null);
+    setFreshIds(null);
+    setApiRanking(null);
     setStage("finding");
     setPlan({ tasks: intent.discoveryTasks });
-    const response = await postDiscover({ intent, preferences: values, reactions }, request.signal);
+    const response = await postDiscover({ intent, preferences: values, reactions: current.reactions }, request.signal);
     if (request.signal.aborted) return;
     pending.current = null;
     setStage("results");
@@ -111,15 +124,17 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     const { content, analyses, clusters, plan: executed, ranking } = response.data;
     const ranked = orderContent(content, ranking);
     setPlan(executed);
-    setFeed(ranked);
+    setFreshIds(ranked.map(({ id }) => id));
+    setApiRanking(ranking);
     setBuildError(undefined);
+    setRefreshStatus(undefined);
     changeProject(current.id, (stored) => ({
       ...stored,
       discovery: retainDiscovery(stored.discovery, { content: ranked, analyses, clusters }),
     }));
     if (ranked.length && !current.outcome) {
       try {
-        const outcome = buildOutcome({ ...current, intent, preferences: values, discovery: { content: ranked, analyses, clusters }, reactions }, ranking);
+        const outcome = buildOutcome({ ...current, intent, preferences: values, discovery: { content: ranked, analyses, clusters } }, ranking);
         changeProject(current.id, (stored) => stored.outcome ? stored : { ...stored, outcome });
       } catch (error) {
         setBuildError(error instanceof Error ? error.message : "Could not build an outcome.");
@@ -129,8 +144,10 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
 
   async function startDiscovery() {
     if (!project || !schema || !draftIntent || pending.current) return;
+    const controlIds = new Set(schema.controls.map(({ id }) => id));
+    const otherPreferences = Object.fromEntries(Object.entries(project.preferences).filter(([id]) => !controlIds.has(id)));
     if (!Object.keys(answers).length) {
-      void discover(project, draftIntent, preferences);
+      void discover(project, draftIntent, { ...otherPreferences, ...preferences });
       return;
     }
     const request = new AbortController();
@@ -143,16 +160,15 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setBusy(false);
     if (!response.ok) { setError(response.error.message); return; }
     const { intent, preferenceSchema } = response.data;
-    const values = applyPreferenceDefaults(preferenceSchema, intent.preferences, preferences);
-    const previousControls = new Set(schema.controls.map(({ id }) => id));
+    const values = applyPreferenceDefaults(preferenceSchema, intent, overrides);
     setDraftIntent(intent);
     setSchema(preferenceSchema);
     setPreferences(values);
     setAnswers({});
-    if (preferenceSchema.controls.some(({ id, required }) => required && !previousControls.has(id) && values[id] === undefined)) {
+    if (preferenceSchema.controls.some(({ id, required }) => required && values[id] === undefined)) {
       return;
     }
-    void discover(project, intent, values);
+    void discover(project, intent, { ...otherPreferences, ...values });
   }
 
   async function openReality(contentId: string) {
@@ -168,42 +184,51 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
 
   function react(type: ReactionType, contentId: string) {
     if (!project || pending.current) return;
-    const reaction: Reaction = { id: crypto.randomUUID(), type, contentId, createdAt: new Date().toISOString() };
-    addReaction(project.id, reaction);
+    const unsave = type === "save" && project.savedContentIds.includes(contentId);
+    const reaction: Reaction = {
+      id: crypto.randomUUID(), type, contentId, createdAt: new Date().toISOString(), ...(unsave ? { note: "unsave" } : {}),
+    };
+    const updated = reactToContent(project.id, reaction);
+    if (!updated) return;
+    setApiRanking(null);
     switch (type) {
       case "save":
-        toggleSaveContent(project.id, contentId);
-        setFeedback({ text: project.savedContentIds.includes(contentId) ? "Removed from Saved." : "Saved to your collection." });
+        setFeedback({ text: unsave ? "Removed from Saved." : "Saved to your collection." });
         break;
       case "reality_check":
         void openReality(contentId);
         break;
       case "refine":
-        editPreferences(project);
+        editPreferences(updated);
         break;
       case "more_like_this":
       case "alternatives":
         setFeedback({ text: type === "alternatives" ? "Requested alternative perspectives." : "Requested more posts like this." });
-        void discover(project, project.intent, project.preferences, [...project.reactions, reaction]);
+        void discover(updated, updated.intent, updated.preferences);
         break;
       case "love":
       case "not_my_vibe": {
-        const items = feed ?? project.discovery.content;
-        const post = items.find(({ id }) => id === contentId);
-        if (post) {
-          const others = items.filter(({ id }) => id !== contentId);
-          setFeed(type === "love" ? [post, ...others] : [...others, post]);
-        }
-        setFeedback({ text: type === "love" ? "Loved. This post moves up in your feed." : "Noted. This post moves to the end of your feed." });
+        setFeedback({ text: type === "love" ? "Loved. Your feed now favors similar posts." : "Noted. Your feed now favors different posts." });
         break;
       }
+    }
+  }
+
+  function refreshOutcome(current: Project) {
+    try {
+      const updated = changeProject(current.id, refreshProjectOutcome);
+      if (updated) setRefreshStatus({ text: "Outcome refreshed." });
+    } catch (error) {
+      setRefreshStatus({ text: error instanceof Error ? error.message : "Could not refresh the outcome.", error: true });
     }
   }
 
   function editPreferences(current: Project) {
     setError(undefined);
     if (schema) {
-      setPreferences(current.preferences);
+      setPreferences(applyPreferenceDefaults(schema, current.intent, current.preferences));
+      setOverrides(current.preferences);
+      setDraftIntent(current.intent);
       setStage("preferences");
     } else {
       void interpret(current);
@@ -216,11 +241,14 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setSchema(null);
     setDraftIntent(null);
     setPreferences({});
+    setOverrides({});
     setAnswers({});
     setError(undefined);
     setBuildError(undefined);
     setPlan(null);
-    setFeed(null);
+    setFreshIds(null);
+    setApiRanking(null);
+    setRefreshStatus(undefined);
     setFeedback(null);
     setRaw("");
   }
@@ -245,11 +273,15 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
             <h1 className="page-heading project-heading">{project.title}</h1>
             {stage === "preferences" && schema && draftIntent && <AdaptivePreferences intent={draftIntent} schema={schema}
               preferences={preferences} answers={answers} busy={busy} error={error}
-              onPreference={(id, value: PreferenceValue | undefined) => setPreferences((previous) => {
-                const next = { ...previous };
-                if (value === undefined) delete next[id]; else next[id] = value;
-                return next;
-              })}
+              onPreference={(id, value: PreferenceValue | undefined) => {
+                function update(previous: PreferenceValues) {
+                  const next = { ...previous };
+                  if (value === undefined) delete next[id]; else next[id] = value;
+                  return next;
+                }
+                setPreferences(update);
+                setOverrides(update);
+              }}
               onAnswer={(id, value) => setAnswers((previous) => ({ ...previous, [id]: value }))}
               onStart={() => void startDiscovery()} />}
             {stage === "finding" && plan && <DiscoveryProgress plan={plan} pending />}
@@ -262,17 +294,20 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                 <button type="button" className="pill" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={17} /> {busy ? "Loading preferences…" : "Edit preferences"}</button>
               </div>
               {tab === "discovery" ? <>
-                <VerticalDiscoveryViewer key={feedVersion} content={feed ?? project.discovery.content}
+                <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
                   feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)} />
                 {plan && <details className="executed-plan"><summary>See the discovery plan</summary><DiscoveryProgress plan={plan} pending={false} /></details>}
               </> : <>
                 {error && <p className="panel" role="alert">{error}</p>}
+                {refreshStatus && <p className="muted" role={refreshStatus.error ? "alert" : "status"}>{refreshStatus.text}</p>}
                 {project.outcome ? <OutcomeBoard outcome={project.outcome} content={project.discovery.content}
-                  change={(outcome) => updateOutcome(project.id, outcome)} requestAlternative={(id) => react("alternatives", id)} />
+                  change={(outcome) => updateOutcome(project.id, outcome)} requestAlternative={(id) => react("alternatives", id)}
+                  refresh={() => refreshOutcome(project)} />
                   : <section className="panel empty-state stack">
                     <h2 className="section-heading">Your {outcomeLabels[project.intent.outcomeType].toLowerCase()} starts here.</h2>
                     <p className="muted">{buildError ?? "No outcome has been created yet. Start a blank board and add ideas you want to keep."}</p>
+                    {!!project.discovery.content.length && <button type="button" className="pill" onClick={() => refreshOutcome(project)}>Refresh outcome</button>}
                     <button type="button" className="pill primary" onClick={() => updateOutcome(project.id, {
                       id: crypto.randomUUID(), title: project.title, type: project.intent.outcomeType,
                       sections: [{ id: crypto.randomUUID(), title: labelsFor(project.intent.domain).collection, items: [], supportingContentIds: [] }],
@@ -282,7 +317,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
             </>}
           </>}
         </main>}
-      {hydrated && !profile.onboarded && <OnboardingModal profile={profile} done={completeOnboarding} skip={() => completeOnboarding()} />}
+      {hydrated && !profile.onboardingCompleted && <OnboardingModal profile={profile} done={completeOnboarding} skip={() => completeOnboarding()} />}
       {reality && <RealityCheckDrawer state={reality.state} retry={() => void openReality(reality.id)}
         close={() => { pendingReality.current?.abort(); setReality(null); }} />}
     </>

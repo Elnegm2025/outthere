@@ -1,4 +1,5 @@
-import type { DiscoveryResult, Outcome, PreferenceSchema, PreferenceValues, RankedContent, SocialContent } from "@/lib/contracts";
+import type { DiscoveryResult, Intent, Outcome, PreferenceSchema, PreferenceValues, Project, RankedContent, SocialContent } from "@/lib/contracts";
+import { rankContent } from "../../lib/ranking/ranker";
 
 export const emptyDiscovery: DiscoveryResult = { content: [], analyses: [], clusters: [] };
 
@@ -20,11 +21,17 @@ export function retainDiscovery(previous: DiscoveryResult, incoming: DiscoveryRe
   };
 }
 
-export function applyPreferenceDefaults(schema: PreferenceSchema, defaults: PreferenceValues, overrides: PreferenceValues) {
+export function applyPreferenceDefaults(
+  schema: PreferenceSchema, intent: Pick<Intent, "constraints" | "preferences">, overrides: PreferenceValues,
+) {
   return Object.fromEntries(schema.controls.flatMap(({ id }) => {
-    const value = overrides[id] ?? defaults[id];
+    const value = overrides[id] ?? intent.preferences[id] ?? intent.constraints[id];
     return value === undefined ? [] : [[id, value]];
   }));
+}
+
+export function rankProject(project: Project) {
+  return rankContent(project, project.discovery);
 }
 
 export function moveItem<T>(items: T[], from: number, direction: number): T[] {

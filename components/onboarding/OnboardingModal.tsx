@@ -14,11 +14,9 @@ const interests = [
   { label: "Things to do", icon: Ticket, color: "#d8a85b" },
   { label: "Ideas & skills", icon: Sparkle, color: "#77abdd" },
 ];
-const fields = [
-  { id: "discoveryStyle", label: "Discovery style", options: ["Hidden gems", "Tried and loved", "A bit of both"] },
-  { id: "language", label: "Preferred language", options: ["English", "Spanish", "French", "Italian", "Arabic", "Any language"] },
-  { id: "budget", label: "Budget vibe", options: ["Keep it lean", "Comfortable", "Worth the splurge", "Flexible"] },
-] as const;
+const styles = { visual_first: "Visual first", balanced: "Balanced", deep_research: "Deep research", fast_picks: "Fast picks" };
+const languages = { en: "English", es: "Spanish", fr: "French", it: "Italian", ar: "Arabic", any: "Any language" };
+const budgets = { budget: "Keep it lean", moderate: "Comfortable", elevated: "Worth the splurge", luxury: "Luxury" };
 
 export function InterestTiles({ value, change }: { value: string[]; change: (value: string[]) => void }) {
   return (
@@ -38,15 +36,27 @@ export function InterestTiles({ value, change }: { value: string[]; change: (val
 }
 
 export function TasteFields({ profile, change }: { profile: Profile; change: (profile: Profile) => void }) {
-  return fields.map(({ id, label, options }) => (
-    <label className="field-label" key={id}>
-      {label}
-      <select className="field" value={profile[id]} onChange={(event) => change({ ...profile, [id]: event.target.value })}>
-        <option value="">No preference</option>
-        {options.map((option) => <option key={option}>{option}</option>)}
+  return <>
+    <label className="field-label">Discovery style
+      <select className="field" value={profile.discoveryStyle} onChange={(event) => change({ ...profile, discoveryStyle: event.target.value as Profile["discoveryStyle"] })}>
+        {Object.entries(styles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
     </label>
-  ));
+    <label className="field-label">Preferred language
+      <select className="field" value={profile.preferredLanguage} onChange={(event) => change({ ...profile, preferredLanguage: event.target.value })}>
+        {!(profile.preferredLanguage in languages) && <option value={profile.preferredLanguage}>{profile.preferredLanguage}</option>}
+        {Object.entries(languages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>
+    <label className="field-label">Budget vibe
+      <select className="field" value={profile.budgetPreference ?? ""} onChange={(event) => change({
+        ...profile, budgetPreference: (event.target.value || undefined) as Profile["budgetPreference"],
+      })}>
+        <option value="">No preference</option>
+        {Object.entries(budgets).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>
+  </>;
 }
 
 export function OnboardingModal({ profile, done, skip }: { profile: Profile; done: (profile: Profile) => void; skip: () => void }) {

@@ -40,7 +40,7 @@ function ProfileFields({ initial }: { initial: Profile }) {
       </form>
       {replay && <OnboardingModal profile={draft} skip={() => setReplay(false)} done={(profile) => {
         const persisted = completeOnboarding(profile);
-        setDraft({ ...profile, onboarded: true });
+        setDraft({ ...profile, onboardingCompleted: true });
         setStatus(preferenceStatus(persisted));
         setReplay(false);
       }} />}

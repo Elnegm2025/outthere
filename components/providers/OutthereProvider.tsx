@@ -3,117 +3,132 @@
 import { createContext, useContext, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import type { Outcome, Project, Reaction } from "@/lib/contracts";
+import {
+  createDefaultProfile, createProfileStore, createProjectStore, profileStore, projectStore,
+  PROFILE_STORAGE_KEY, PROJECTS_STORAGE_KEY,
+} from "../../lib/projects";
+import type { StorageLike, UserProfilePreferences } from "../../lib/projects";
+import { applyReaction } from "../../lib/ranking/reactions";
 import { themeFor } from "../lib/themes";
 
-export type Profile = {
-  onboarded: boolean;
-  interests: string[];
-  discoveryStyle: string;
-  language: string;
-  budget: string;
-};
+export type Profile = UserProfilePreferences;
 
-const defaultProfile: Profile = { onboarded: false, interests: [], discoveryStyle: "", language: "", budget: "" };
+const defaultProfile = createDefaultProfile();
 const emptyProjects: Project[] = [];
-const profileKey = "outthere:profile:v1";
-const projectsKey = "outthere:projects:v1";
+const listeners = new Set<() => void>();
+let profileSnapshot: Profile | undefined;
+let projectsSnapshot: Project[] | undefined;
 
-function browserStore<T>(key: string, fallback: T, parse: (value: unknown) => T) {
-  let previousRaw: string | null | undefined;
-  let value = fallback;
-  const listeners = new Set<() => void>();
-  function read() {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw !== previousRaw) {
-        previousRaw = raw;
-        value = fallback;
-        if (raw !== null) value = parse(JSON.parse(raw));
-      }
-    } catch { /* Browser storage can be disabled or malformed. */ }
-    return value;
-  }
+function sessionStorageAdapter(): StorageLike {
+  const records = new Map<string, string>();
   return {
-    read,
-    server: () => fallback,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      function sync(event: StorageEvent) {
-        if (event.key === key || event.key === null) listener();
-      }
-      window.addEventListener("storage", sync);
-      return () => {
-        listeners.delete(listener);
-        window.removeEventListener("storage", sync);
-      };
-    },
-    update(change: (value: T) => T): boolean {
-      value = change(read());
-      let persisted = false;
-      try {
-        const raw = JSON.stringify(value);
-        localStorage.setItem(key, raw);
-        previousRaw = raw;
-        persisted = true;
-      } catch { /* Keep the in-memory value if persistence is unavailable. */ }
-      listeners.forEach((listener) => listener());
-      return persisted;
-    },
+    getItem: (key) => records.get(key) ?? null,
+    setItem: (key, value) => { records.set(key, value); },
+    removeItem: (key) => { records.delete(key); },
   };
 }
 
-const profiles = browserStore(profileKey, defaultProfile, (value) => {
-  if (!value || typeof value !== "object") return defaultProfile;
-  const stored = value as Partial<Profile>;
-  return {
-    onboarded: stored.onboarded === true,
-    interests: Array.isArray(stored.interests) ? stored.interests.filter((item) => typeof item === "string") : [],
-    discoveryStyle: typeof stored.discoveryStyle === "string" ? stored.discoveryStyle : "",
-    language: typeof stored.language === "string" ? stored.language : "",
-    budget: typeof stored.budget === "string" ? stored.budget : "",
+let sessionProfile: ReturnType<typeof createProfileStore> | undefined;
+let sessionProjects: ReturnType<typeof createProjectStore> | undefined;
+
+function getProfile() {
+  if (!profileSnapshot) {
+    try { profileSnapshot = (sessionProfile ?? profileStore).get(); }
+    catch { profileSnapshot = defaultProfile; }
+  }
+  return profileSnapshot;
+}
+
+function getProjects() {
+  if (!projectsSnapshot) {
+    try { projectsSnapshot = (sessionProjects ?? projectStore).list(); }
+    catch { projectsSnapshot = emptyProjects; }
+  }
+  return projectsSnapshot;
+}
+
+function notify() {
+  listeners.forEach((listener) => listener());
+}
+
+function sync(event: StorageEvent) {
+  if (!sessionProfile && (event.key === PROFILE_STORAGE_KEY || event.key === null)) profileSnapshot = undefined;
+  if (!sessionProjects && (event.key === PROJECTS_STORAGE_KEY || event.key === null)) projectsSnapshot = undefined;
+  notify();
+}
+
+function subscribe(listener: () => void) {
+  if (!listeners.size) window.addEventListener("storage", sync);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) window.removeEventListener("storage", sync);
   };
-});
-const projectsStore = browserStore<Project[]>(projectsKey, emptyProjects, (value) => Array.isArray(value) ? value : emptyProjects);
-const ready = () => true;
-const notReady = () => false;
-const noopSubscribe = () => () => {};
+}
+
+function browserStorageAvailable() {
+  try { return typeof window !== "undefined" && !!window.localStorage; }
+  catch { return false; }
+}
+
+function writeProject(write: (store: typeof projectStore) => void) {
+  try {
+    write(sessionProjects ?? projectStore);
+  } catch {
+    const previous = getProjects();
+    sessionProjects = createProjectStore(sessionStorageAdapter());
+    for (const project of previous) sessionProjects.save(project);
+    write(sessionProjects);
+  }
+  projectsSnapshot = undefined;
+  notify();
+}
 
 function createOrUpdateProject(project: Project) {
-  projectsStore.update((items) => {
-    const existing = items.find((item) => item.id === project.id);
-    const updated = { ...project, createdAt: existing?.createdAt ?? project.createdAt, updatedAt: new Date().toISOString() };
-    return existing ? items.map((item) => item.id === project.id ? updated : item) : [updated, ...items];
-  });
+  const updated = { ...project, updatedAt: new Date().toISOString() };
+  writeProject((store) => store.save(updated));
+  return updated;
 }
 
 function changeProject(id: string, change: (project: Project) => Project) {
-  projectsStore.update((items) => items.map((item) => item.id === id ? { ...change(item), updatedAt: new Date().toISOString() } : item));
+  const project = getProjects().find((item) => item.id === id);
+  return project ? createOrUpdateProject(change(project)) : undefined;
 }
 
-function addReaction(projectId: string, reaction: Reaction) {
-  changeProject(projectId, (project) => ({ ...project, reactions: [...project.reactions, reaction] }));
-}
-
-function toggleSaveContent(projectId: string, contentId: string) {
-  changeProject(projectId, (project) => ({
-    ...project,
-    savedContentIds: project.savedContentIds.includes(contentId)
-      ? project.savedContentIds.filter((id) => id !== contentId)
-      : [...project.savedContentIds, contentId],
-  }));
+function reactToContent(projectId: string, reaction: Reaction) {
+  return changeProject(projectId, (project) => applyReaction(project, reaction));
 }
 
 function updateOutcome(projectId: string, outcome: Outcome | null) {
   changeProject(projectId, (project) => ({ ...project, outcome }));
 }
 
-function setProfile(profile: Partial<Profile>) {
-  return profiles.update((previous) => ({ ...previous, ...profile }));
+function setProfile(patch: Partial<Omit<Profile, "updatedAt">>): boolean {
+  const next = { ...getProfile(), ...patch, updatedAt: new Date().toISOString() };
+  let persisted = false;
+  try {
+    if (browserStorageAvailable()) {
+      profileStore.save(next);
+      sessionProfile = undefined;
+      persisted = true;
+    }
+  } catch { /* Keep working for the current session when the browser rejects a write. */ }
+  if (!persisted) {
+    sessionProfile ??= createProfileStore(sessionStorageAdapter());
+    sessionProfile.save(next);
+  }
+  profileSnapshot = undefined;
+  notify();
+  return persisted;
 }
 
 function completeOnboarding(profile?: Partial<Profile>) {
-  return setProfile({ ...profile, onboarded: true });
+  return setProfile({ ...profile, onboardingCompleted: true });
 }
+
+const ready = () => true;
+const notReady = () => false;
+const noopSubscribe = () => () => {};
 
 type OutthereContextValue = {
   hydrated: boolean;
@@ -124,8 +139,7 @@ type OutthereContextValue = {
   createOrUpdateProject: typeof createOrUpdateProject;
   changeProject: typeof changeProject;
   deleteProject: (id: string) => void;
-  addReaction: typeof addReaction;
-  toggleSaveContent: typeof toggleSaveContent;
+  reactToContent: typeof reactToContent;
   updateOutcome: typeof updateOutcome;
   setProfile: typeof setProfile;
   completeOnboarding: typeof completeOnboarding;
@@ -134,22 +148,22 @@ type OutthereContextValue = {
 const OutthereContext = createContext<OutthereContextValue | null>(null);
 
 export function OutthereProvider({ children }: { children: ReactNode }) {
-  const profile = useSyncExternalStore(profiles.subscribe, profiles.read, profiles.server);
-  const projects = useSyncExternalStore(projectsStore.subscribe, projectsStore.read, projectsStore.server);
+  const profile = useSyncExternalStore(subscribe, getProfile, () => defaultProfile);
+  const projects = useSyncExternalStore(subscribe, getProjects, () => emptyProjects);
   const hydrated = useSyncExternalStore(noopSubscribe, ready, notReady);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const active = projects.find((project) => project.id === activeProjectId);
   const activeTheme = themeFor(active?.intent.domain ?? "");
 
   function deleteProject(id: string) {
-    projectsStore.update((items) => items.filter((project) => project.id !== id));
+    writeProject((store) => store.remove(id));
     setActiveProjectId((current) => current === id ? null : current);
   }
 
   return (
     <OutthereContext.Provider value={{
       hydrated, profile, projects, activeProjectId, setActiveProjectId, createOrUpdateProject, changeProject, deleteProject,
-      addReaction, toggleSaveContent, updateOutcome, setProfile, completeOnboarding,
+      reactToContent, updateOutcome, setProfile, completeOnboarding,
     }}>
       <div className="app-shell" data-theme={activeTheme}>{children}</div>
     </OutthereContext.Provider>

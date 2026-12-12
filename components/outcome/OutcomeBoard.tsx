@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, Clipboard, DownloadSimple, Plus, Shuffle, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { OutcomeItem, OutcomeSection, SocialContent } from "@/lib/contracts";
+import { addOutcomeItem, removeOutcomeItem, updateOutcomeItem } from "../../lib/outcome/operations";
 import { creatorLabel, webUrl } from "@/components/discovery/ContentAttribution";
 import { ContentCard } from "@/components/discovery/ContentCard";
 import { markdownFor, moveItem } from "@/components/lib/journey";
@@ -124,16 +125,14 @@ function PersonalNotes({ notes, change }: { notes: PersonalNote[]; change: (note
   );
 }
 
-export function OutcomeBoard({ outcome: storedOutcome, content, change, requestAlternative }: {
+export function OutcomeBoard({ outcome: storedOutcome, content, change, requestAlternative, refresh }: {
   outcome: OutcomeWithNotes; content: SocialContent[]; change: (outcome: OutcomeWithNotes) => void; requestAlternative: (id: string) => void;
+  refresh: () => void;
 }) {
   const [exportStatus, setExportStatus] = useState("");
-  const { personalNotes, ...outcome } = separatePersonalNotes(storedOutcome);
+  const outcome = separatePersonalNotes(storedOutcome);
+  const { personalNotes } = outcome;
   const template = outcome.type === "itinerary" ? "timeline" : outcome.type === "mood_board" ? "masonry" : "plan";
-
-  function changeSection(section: OutcomeSection) {
-    change({ ...outcome, personalNotes, sections: outcome.sections.map((entry) => entry.id === section.id ? section : entry) });
-  }
 
   async function copyMarkdown() {
     try {
@@ -155,7 +154,8 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
       ...section.supportingContentIds,
       ...section.items.flatMap((item) => [...item.supportingContentIds, ...item.tasks.flatMap((task) => task.supportingContentIds)]),
     ]));
-    const blob = new Blob([JSON.stringify({ outcome, personalNotes, content: content.filter((post) => ids.has(post.id)) }, null, 2)], { type: "application/json" });
+    const { personalNotes: notes, ...exportedOutcome } = outcome;
+    const blob = new Blob([JSON.stringify({ outcome: exportedOutcome, personalNotes: notes, content: content.filter((post) => ids.has(post.id)) }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -178,11 +178,12 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
         </details>
       </div>
       <h2 className="section-heading">{outcome.title}</h2>
+      <div><button type="button" className="pill" disabled={!content.length} onClick={refresh}>Refresh outcome</button></div>
       <p role="status" className="muted">{exportStatus}</p>
       {outcome.sections.length === 0 && <div className="stack">
         <p className="muted">There are no sections on this board yet.</p>
         <div><button type="button" className="pill" onClick={() => change({
-          ...outcome, personalNotes, sections: [{ id: crypto.randomUUID(), title: "Ideas worth keeping", items: [], supportingContentIds: [] }],
+          ...outcome, sections: [{ id: crypto.randomUUID(), title: "Ideas worth keeping", items: [], supportingContentIds: [] }],
         })}><Plus size={17} /> Add a section</button></div>
       </div>}
       {outcome.sections.map((section) => (
@@ -193,13 +194,23 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
           <div className={`board-${template}`}>
             {section.items.map((item, index) => (
               <BoardItem key={item.id} item={item} index={index} section={section} content={content} template={template}
-                change={(next) => changeSection({ ...section, items: section.items.map((entry) => entry.id === item.id ? next : entry) })}
-                remove={() => changeSection({ ...section, items: section.items.filter((entry) => entry.id !== item.id) })}
-                move={(direction) => changeSection({ ...section, items: moveItem(section.items, index, direction) })}
+                change={(next) => change(updateOutcomeItem(outcome, section.id, item.id, next))}
+                remove={() => change({
+                  ...removeOutcomeItem(outcome, section.id, item.id),
+                  removedItemIds: [...(outcome.removedItemIds ?? []), item.id],
+                })}
+                move={(direction) => {
+                  const items = moveItem(section.items, index, direction);
+                  change({
+                    ...outcome,
+                    itemOrder: { ...outcome.itemOrder, [section.id]: items.map(({ id }) => id) },
+                    sections: outcome.sections.map((entry) => entry.id === section.id ? { ...entry, items } : entry),
+                  });
+                }}
                 requestAlternative={requestAlternative} />
             ))}
           </div>
-          <AddItem content={content} add={(item) => changeSection({ ...section, items: [...section.items, item] })} />
+          <AddItem content={content} add={(item) => change(addOutcomeItem(outcome, section.id, item))} />
         </section>
       ))}
       <PersonalNotes notes={personalNotes} change={(notes) => change({ ...outcome, personalNotes: notes })} />
