@@ -78,13 +78,29 @@ export function extractReactionProfile(
         break;
       }
       case "save": {
-        if (reaction.contentId) {
-          profile.savedContentIds.add(reaction.contentId);
-          addWeight(profile.contentDirectWeights, reaction.contentId, 0.45);
+        const isExplicitUnsave = reaction.note?.trim().toLowerCase() === "unsave";
+        const isCurrentlySaved = reaction.contentId
+          ? profile.savedContentIds.has(reaction.contentId)
+          : false;
+        const shouldUnsave = isExplicitUnsave || isCurrentlySaved;
+
+        if (shouldUnsave) {
+          if (reaction.contentId && isCurrentlySaved) {
+            profile.savedContentIds.delete(reaction.contentId);
+            addWeight(profile.contentDirectWeights, reaction.contentId, -0.45);
+            for (const tag of tags) addWeight(profile.tagWeights, tag, -0.75);
+            for (const entity of entities) addWeight(profile.entityWeights, entity.id, -0.7);
+            for (const clusterId of clusterIds) addWeight(profile.clusterWeights, clusterId, -0.6);
+          }
+        } else {
+          if (reaction.contentId) {
+            profile.savedContentIds.add(reaction.contentId);
+            addWeight(profile.contentDirectWeights, reaction.contentId, 0.45);
+          }
+          for (const tag of tags) addWeight(profile.tagWeights, tag, 0.75);
+          for (const entity of entities) addWeight(profile.entityWeights, entity.id, 0.7);
+          for (const clusterId of clusterIds) addWeight(profile.clusterWeights, clusterId, 0.6);
         }
-        for (const tag of tags) addWeight(profile.tagWeights, tag, 0.75);
-        for (const entity of entities) addWeight(profile.entityWeights, entity.id, 0.7);
-        for (const clusterId of clusterIds) addWeight(profile.clusterWeights, clusterId, 0.6);
         break;
       }
       case "more_like_this": {
@@ -263,7 +279,11 @@ export const applyReaction: ReactionHandler = (project, reaction) => {
 
   let savedContentIds = [...project.savedContentIds];
   if (normalizedReaction.type === "save" && normalizedReaction.contentId) {
-    if (!savedContentIds.includes(normalizedReaction.contentId)) {
+    const isExplicitUnsave = normalizedReaction.note?.trim().toLowerCase() === "unsave";
+    const alreadySaved = savedContentIds.includes(normalizedReaction.contentId);
+    if (isExplicitUnsave || alreadySaved) {
+      savedContentIds = savedContentIds.filter((id) => id !== normalizedReaction.contentId);
+    } else {
       savedContentIds.push(normalizedReaction.contentId);
     }
   } else if (normalizedReaction.type === "not_my_vibe" && normalizedReaction.contentId) {

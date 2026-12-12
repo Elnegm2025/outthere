@@ -238,4 +238,39 @@ describe("rankContent and applyReaction", () => {
     });
     expect(afterReject.savedContentIds).not.toContain("cnt_food");
   });
+
+  it("supports toggling save off and explicit unsave via save reaction", () => {
+    const { intent } = interpretIntentSync({ rawIntent: "I want five days in Bali focused on food" });
+    const baseProject: Project = {
+      ...createProjectFromIntent(intent),
+      discovery: makeBaliDiscovery(),
+    };
+
+    const saved = applyReaction(baseProject, {
+      id: "rx_s1",
+      type: "save",
+      contentId: "cnt_food",
+      createdAt: "2026-12-12T09:10:00.000Z",
+    });
+    expect(saved.savedContentIds).toEqual(["cnt_food"]);
+
+    // Second save toggles off
+    const toggledOff = applyReaction(saved, {
+      id: "rx_s2",
+      type: "save",
+      contentId: "cnt_food",
+      createdAt: "2026-12-12T09:11:00.000Z",
+    });
+    expect(toggledOff.savedContentIds).toEqual([]);
+
+    // Explicit unsave is idempotent even when not currently saved
+    const explicitUnsave = applyReaction(toggledOff, {
+      id: "rx_s3",
+      type: "save",
+      contentId: "cnt_food",
+      note: "unsave",
+      createdAt: "2026-12-12T09:12:00.000Z",
+    });
+    expect(explicitUnsave.savedContentIds).toEqual([]);
+  });
 });
