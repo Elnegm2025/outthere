@@ -122,6 +122,16 @@ test.describe("§18 cache-backed acceptance journeys", () => {
     await expect(page.getByLabel(/Trip length/)).toHaveValue("5");
     const { feed, original } = await startDiscovery(page);
     const firstSource = await original.getAttribute("href");
+    const progress = feed.locator(".executed-plan");
+    const summary = progress.locator("summary");
+    await summary.click();
+    await feed.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(original).not.toHaveAttribute("href", firstSource!);
+    await expect(progress).toHaveJSProperty("open", true);
+    await summary.click();
+    await feed.getByRole("button", { name: "Previous", exact: true }).click();
+    await expect(original).toHaveAttribute("href", firstSource!);
+    await expect(progress).toHaveJSProperty("open", false);
     await feed.getByRole("button", { name: "Not my vibe", exact: true }).click();
     await expect(original).not.toHaveAttribute("href", firstSource!);
     const revisedSource = await original.getAttribute("href");

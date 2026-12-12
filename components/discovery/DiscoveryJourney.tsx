@@ -325,7 +325,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                 <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
                   feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)}
-                  progress={plan && <details className="executed-plan"><summary>{discoveryStages?.length ? "How discovery worked" : "See the discovery plan"}</summary><DiscoveryProgress plan={plan} pending={false} stages={discoveryStages} /></details>} />
+                  plan={plan} stages={discoveryStages} />
               </> : <>
                 {error && <p className="panel" role="alert">{error}</p>}
                 {refreshStatus && <p className="muted" role={refreshStatus.error ? "alert" : "status"}>{refreshStatus.text}</p>}

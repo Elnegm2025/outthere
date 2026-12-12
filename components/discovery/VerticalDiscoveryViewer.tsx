@@ -8,9 +8,10 @@ import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { ContentAnalysis, ReactionType, SocialContent, SocialPlatform } from "@/lib/contracts";
+import type { ContentAnalysis, DiscoveryPlan, DiscoveryStage, ReactionType, SocialContent, SocialPlatform } from "@/lib/contracts";
 import { ContentAttribution, creatorLabel, webUrl } from "./ContentAttribution";
 import { ContentPreview } from "./ContentPreview";
+import { DiscoveryProgress } from "./DiscoveryProgress";
 
 const actions = [
   { type: "love", label: "Love it", caption: "Love", Icon: Heart },
@@ -143,14 +144,16 @@ function VideoPost({ content, index, total, saved, why, progress, reaction, move
   );
 }
 
-export function VerticalDiscoveryViewer({ content, analysis, savedIds, error, feedback, retry, edit, onReaction, progress }: {
+export function VerticalDiscoveryViewer({ content, analysis, savedIds, error, feedback, retry, edit, onReaction, plan, stages }: {
   content: SocialContent[]; analysis: ContentAnalysis[]; savedIds: string[]; error?: string;
   feedback: { text: string } | null; retry: () => void; edit: () => void;
   onReaction: (type: ReactionType, contentId: string) => void;
-  progress?: ReactNode;
+  plan?: DiscoveryPlan | null;
+  stages?: DiscoveryStage[];
 }) {
   const [index, setIndex] = useState(0);
   const [dismissed, setDismissed] = useState<typeof feedback>(null);
+  const [planOpen, setPlanOpen] = useState(false);
   const currentIndex = Math.min(index, content.length - 1);
   const current = content[currentIndex];
   const why = analysis.find((item) => item.contentId === current?.id);
@@ -159,6 +162,13 @@ export function VerticalDiscoveryViewer({ content, analysis, savedIds, error, fe
     const timer = setTimeout(() => setDismissed(feedback), 4500);
     return () => clearTimeout(timer);
   }, [feedback]);
+
+  const progress = plan && (
+    <details className="executed-plan" open={planOpen} onToggle={(event) => setPlanOpen(event.currentTarget.open)}>
+      <summary>{stages?.length ? "How discovery worked" : "See the discovery plan"}</summary>
+      <DiscoveryProgress plan={plan} pending={false} stages={stages} />
+    </details>
+  );
 
   return (
     <section className="stack" aria-label="Discovery results">
