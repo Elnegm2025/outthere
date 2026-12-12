@@ -4,7 +4,7 @@
 
 Social feeds are designed to hold your attention, not help you accomplish a goal. OUTTHERE starts with what you want to do, finds relevant creator posts, and turns those sources into an editable plan you can use.
 
-**[Try the live demo → outthere-gules.vercel.app](https://outthere-gules.vercel.app/)** · Built for **Gather the Feeds** — Cognition, Oriane, and Mobbin.
+**[Watch the 90-second demo video](https://outthere-gules.vercel.app/outthere-demo.mp4)** · **[Try the live demo → outthere-gules.vercel.app](https://outthere-gules.vercel.app/)** · Built for **Gather the Feeds** — Cognition, Oriane, and Mobbin.
 
 **Intent → Understand → Discover → Watch → React → Compare → Refine → Outcome**
 
