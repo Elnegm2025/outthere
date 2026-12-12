@@ -28,14 +28,38 @@ test("POST /api/intent honors its JSON response contract", async ({ request }) =
 
 test("POST /api/discover rejects incomplete input with a contract-shaped response", async ({ request }) => {
   const response = await request.post("/api/discover", { data: {} });
+  expect(response.status()).toBe(400);
   const result = await checkResponse(response, discoverResponse);
   expect(result.ok).toBe(false);
-  if (!result.ok) expect(result.error.code).toMatch(/^(invalid_request|unauthorized|not_implemented)$/);
+  if (!result.ok) expect(result.error.code).toBe("invalid_request");
 });
 
 test("POST /api/reality-check rejects incomplete input with a contract-shaped response", async ({ request }) => {
   const response = await request.post("/api/reality-check", { data: {} });
+  expect(response.status()).toBe(400);
   const result = await checkResponse(response, realityCheckResponse);
   expect(result.ok).toBe(false);
-  if (!result.ok) expect(result.error.code).toMatch(/^(invalid_request|unauthorized|not_implemented)$/);
+  if (!result.ok) expect(result.error.code).toBe("invalid_request");
+});
+
+test("POST /api/discover returns ranked, attributable cached content for an interpreted intent", async ({ request }) => {
+  const intent = await checkResponse(await request.post("/api/intent", {
+    data: { rawIntent: "I want a Japandi bedroom makeover" },
+  }), intentResponse);
+  if (!intent.ok) throw new Error(intent.error.message);
+
+  const response = await request.post("/api/discover", {
+    data: { intent: intent.data.intent, preferences: {} },
+  });
+  expect(response.status()).toBe(200);
+  const result = await checkResponse(response, discoverResponse);
+  if (!result.ok) throw new Error(result.error.message);
+  const { content, ranking } = result.data;
+  expect(content.length).toBeGreaterThan(0);
+  expect(ranking.map(({ contentId }) => contentId).sort()).toEqual(content.map(({ id }) => id).sort());
+  for (const item of content) {
+    expect(item.provenance.mode).toBe("cache");
+    expect(item.provenance.requestId).toMatch(/^req_/);
+    expect(item.creator.handle).toBeTruthy();
+  }
 });
