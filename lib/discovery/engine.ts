@@ -1,11 +1,11 @@
 import "server-only";
-import type { DiscoveryResult, DiscoveryTask, RealityCheckRequest, RealityCheckResult } from "../contracts";
+import type { DiscoveryResult, DiscoveryTask, Evidence, RealityCheckRequest, RealityCheckResult } from "../contracts";
 import { availableSources, retrieveTasks } from "../oriane/adapter";
 import type { Oriane } from "../oriane/client";
 import { toSocialContent, type Source } from "../oriane/content";
 import { analyze, clusterContent } from "./analyzer";
 import { planDiscovery } from "./planner";
-import { normalized, terms } from "./relevance";
+import { matchTask, normalized, substantive, terms } from "./relevance";
 
 export function assemble(tasks: DiscoveryTask[], sources: Source[], limit = 24): DiscoveryResult {
   const evaluated = sources.flatMap((source) => {
@@ -44,22 +44,26 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
   if (!task) return none("No evidence query is available for the requested subject.");
   const candidates = await retrieveTasks([task], client, new Set([request.contentId]), 8);
   const subject = new Set(terms(entity.name));
-  const previous = new Set(analysis.claims.flatMap(({ evidence }) => evidence.flatMap((item) => item.kind === "creator_statement" || item.kind === "observed" && item.source === "ocr" ? terms(item.text) : [])));
+  const matchingDetails = (item: Evidence) => {
+    if (item.kind !== "creator_statement" && !(item.kind === "observed" && item.source === "ocr")) return [];
+    if (place && !` ${normalized(substantive(item.text))} `.includes(` ${normalized(entity.name)} `)) return [];
+    const match = matchTask(task, item.text);
+    if (!match) return [];
+    return terms(item.text).filter((word) => !subject.has(word) && !match.matches.includes(word));
+  };
+  const previous = new Set(analysis.claims.flatMap(({ evidence }) => evidence.flatMap(matchingDetails)));
   const creator = (handle: string) => normalized(handle).replace(/ /g, "");
   const creators = new Set([creator(source.creator.handle)]);
   const posts = assemble([task], candidates);
-  const analyses = posts.analyses.filter((entry, i) => {
+  const analyses = posts.analyses.flatMap((entry, i) => {
     const content = posts.content[i];
     const author = creator(content.creator.handle);
-    if (creators.has(author)) return false;
-    const different = entry.claims.some(({ evidence }) => evidence.some((item) => {
-      if (item.kind !== "creator_statement" && !(item.kind === "observed" && item.source === "ocr")) return false;
-      if (place && !entity.name.split(/\s+/).every((word) => normalized(item.text).includes(normalized(word)))) return false;
-      const unique = terms(item.text).filter((word) => !subject.has(word) && !previous.has(word));
-      return unique.length >= 4;
-    }));
-    if (different) creators.add(author);
-    return different;
+    if (creators.has(author)) return [];
+    const claims = entry.claims.filter(({ evidence }) => evidence.some((item) =>
+      matchingDetails(item).filter((word) => !previous.has(word)).length >= 4));
+    if (!claims.length) return [];
+    creators.add(author);
+    return [{ ...entry, claims }];
   }).slice(0, 3);
   if (!analyses.length) return none(`No independently attributable post with meaningfully different evidence was found for “${entity.name}”.`);
   const content = posts.content.filter((post) => analyses.some(({ contentId }) => post.id === contentId));
@@ -67,6 +71,6 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
     status: "compared",
     summary: `These creators contribute different details about “${entity.name}”. The available evidence does not establish opposing views or independently verify their claims.`,
     content, analyses, clusters: clusterContent(analyses),
-    claims: analyses.flatMap(({ claims }) => claims.filter(({ evidence }) => evidence.some((item) => item.kind === "creator_statement" || item.kind === "observed" && item.source === "ocr"))),
+    claims: analyses.flatMap(({ claims }) => claims),
   };
 }

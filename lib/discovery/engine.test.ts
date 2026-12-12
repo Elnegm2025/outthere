@@ -81,3 +81,15 @@ it("deduplicates in-flight cache misses, then replays the original request ID an
   expect(second).toEqual(first);
   expect(hit[0].provenance).toEqual({ ...first[0].provenance, mode: "cache" });
 });
+
+it("does not use a song transcript as a different perspective on Bali nightlife", async () => {
+  const source = seededSources().find(({ row }) => row.profileHandle === "rnbsundaysbali")!;
+  const music = seededSources().find(({ row }) => row.profileHandle === "torilevett")!;
+  const nightlife = task("Bali nightlife");
+  expect(matchTask(nightlife, music.row.caption!)).not.toBeNull();
+  expect(music.row.media[0].transcriptChunks?.[0].text).toBe("I can't come out of my mind");
+
+  const comparison = await checkReality({ intent: intent([nightlife]), contentId: source.row.id, entityId: nightlife.id });
+  expect(comparison.content.some(({ id }) => id === music.row.id)).toBe(false);
+  expect(comparison.claims.every(({ evidence }) => evidence.some((item) => item.kind === "unavailable" || matchTask(nightlife, item.text)))).toBe(true);
+});
