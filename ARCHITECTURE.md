@@ -1,6 +1,6 @@
 # OUTTHERE architecture
 
-The App Router UI owns interaction state. API handlers orchestrate modules across the server boundary; only the server-side Oriane adapter may access the Oriane credential. Local project state is independent of the server and keeps the source records needed to resolve outcome citations.
+The App Router UI owns interaction state. Server route handlers interpret intent and orchestrate discovery and comparisons. The browser also uses the shared ranker and outcome builder so reactions and board edits work against retained evidence without buying new results. Only the server-side Oriane client and its live-access gate read the Oriane credential.
 
 | Contract file | Responsibility |
 | --- | --- |
@@ -12,14 +12,23 @@ The App Router UI owns interaction state. API handlers orchestrate modules acros
 
 ## JSON API surface
 
-All three operations are POSTs. Responses use `{ ok: true, data }` or `{ ok: false, error: { code, message } }`. The foundation returns HTTP 501 with `not_implemented`; it does not fetch content or make billable requests.
+All operations are POSTs. Responses use `{ ok: true, data }` or `{ ok: false, error: { code, message } }`. Invalid bodies are rejected at the route boundary.
 
 | Endpoint | Request | Success data |
 | --- | --- | --- |
 | `/api/intent` | `IntentRequest`: raw text, optional clarification answers | `IntentResult`: structured intent and preference controls |
 | `/api/discover` | `DiscoverRequest`: intent, preferences and optional reactions | `DiscoverResult`: executed plan, genuine content, analysis, clusters and ranking |
 | `/api/reality-check` | `RealityCheckRequest`: intent, selected content ID and optional entity ID | `RealityCheckResult`: comparison status, supported claims and evidence sources; absence of conflicting evidence is explicit |
+| `/api/outcome` | Project snapshot, optional ranking and refinement note | Rebuilt outcome, ranking and adaptation summary |
 
-Intent interpretation proposes goal-specific tasks; discovery planning turns them into bounded, executable Oriane searches. Treat request JSON as untrusted at the route boundary; types alone do not validate it. No path may enable anonymous billable usage. An authorized, cache-first path must check the wallet and pricing and enforce request, rate, concurrency and credit limits before connecting these stubs to live retrieval.
+## Intent, retrieval, and spend
 
-Persist the discovery content along with the project so that item and task references survive refresh. Do not use view count as a reliability signal. Preserve original request IDs on cache hits, mark the cache result accurately, and represent absent media or evidence as unavailable instead of synthesizing substitutes.
+The deterministic interpreter classifies the prompt, extracts constraints and preferences, and proposes tasks and a domain-specific outcome type. The planner bounds and deduplicates work. Discovery matches relevant Oriane records; it doesn't treat view counts as a quality or reliability signal. Evidence labels distinguish creator statements, observations and unavailable information. Reality Check can find different details from other creators without claiming independent verification or opposition.
+
+The public deployment never runs live Oriane calls. Cache hits preserve the original request ID and retrieval timestamp and are labeled Cached; rows fetched during an authorized request are labeled Live. There is no synthetic fallback content. Controlled live use requires `ORIANE_API_KEY`, `ORIANE_SINGLE_PROCESS_LIVE=1`, a private bearer token via `ORIANE_LIVE_ACCESS_TOKEN`, and an existing persistent `ORIANE_LIVE_LEDGER`. The gate rejects anonymous and Vercel/Lambda live requests. The client verifies wallet and prices, reserves maximum cost before billable POSTs, and applies request, rate, concurrency, and credit caps. See [Oriane integration](ORIANE_INTEGRATION.md) for details and the **2,114-credit** seed and verification record.
+
+## Persistence and outcomes
+
+`OutthereProvider` subscribes to the shared `projectStore` and `profileStore`. Projects are versioned in browser storage under `outthere.projects`; the project ID in the URL lets a reload restore the feed from its saved records and reactions. Projects retain source records so section, item and task references remain resolvable. This is local persistence, not an account or cross-device sync.
+
+The board keeps unsourced personal notes separate from evidence-backed items. Browser refresh and `/api/outcome` refinement both preserve tracked edits, deletions and ordering. Third-party embed playback is untested for this release.
