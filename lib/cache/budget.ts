@@ -7,7 +7,7 @@ let active = false;
 let starts: number[] = [];
 
 function limit(value: string | undefined, fallback: number) {
-  const number = Number(value ?? fallback);
+  const number = Number(value?.trim() || fallback);
   return Number.isSafeInteger(number) && number > 0 && number < 3000 ? number : 0;
 }
 

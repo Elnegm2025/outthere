@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { authorizedLive } from "../cache/budget";
 import seed from "../cache/seed.json";
 import { Oriane } from "./client";
 import { reserveCredits } from "./spending.mjs";
@@ -105,4 +106,20 @@ it("uses the same ledger lock when the configured file is a symlink", () => {
   vi.stubEnv("ORIANE_LIVE_LEDGER", alias);
   expect(() => reserveCredits(48)).toThrow(/EEXIST/);
   expect(readFileSync(file, "utf8")).toBe("");
+});
+
+it("uses the default request and session limits when their values are blank", () => {
+  const fetch = transport();
+  ledger();
+  const token = "local-test-only-access-token";
+  vi.stubEnv("ORIANE_LIVE_ACCESS_TOKEN", token);
+  vi.stubEnv("ORIANE_SINGLE_PROCESS_LIVE", "1");
+  vi.stubEnv("ORIANE_REQUEST_CREDITS", "");
+  vi.stubEnv("ORIANE_SESSION_CREDITS", "");
+  const live = authorizedLive(new Request("http://localhost/api/discover", {
+    headers: { Authorization: `Bearer ${token}` },
+  }));
+  live?.release();
+  expect(live).toBeDefined();
+  expect(fetch).not.toHaveBeenCalled();
 });

@@ -5,7 +5,7 @@ import { assertSpendingEnabled, reserveCredits } from "../lib/oriane/spending.mj
 const key = process.env.ORIANE_API_KEY?.trim();
 if (!key || process.argv[2] !== "--spend") throw Error("Set ORIANE_API_KEY and pass --spend to authorize the documented seed.");
 assertSpendingEnabled();
-const ledger = resolve(process.env.ORIANE_SEED_LEDGER ?? ".git/oriane-seed-ledger.jsonl");
+const ledger = resolve(process.env.ORIANE_SEED_LEDGER?.trim() || ".git/oriane-seed-ledger.jsonl");
 const output = new URL("../lib/cache/seed.json", import.meta.url);
 const rows = existsSync(output) ? JSON.parse(readFileSync(output, "utf8")) : [];
 const log = (entry) => {
