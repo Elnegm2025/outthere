@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { POST as discover } from "../../app/api/discover/route";
+import { POST as realityCheck } from "../../app/api/reality-check/route";
 import { cachedSearch, seededSources } from "../cache/oriane";
 import seed from "../cache/seed.json";
-import type { DiscoverResponse, DiscoveryTask, Intent } from "../contracts";
+import type { DiscoverResponse, DiscoveryTask, Intent, RealityCheckResponse } from "../contracts";
 import { interpretIntentSync } from "../intent/interpreter";
 import { Oriane } from "../oriane/client";
 import { toSocialContent, type Snapshot } from "../oriane/content";
@@ -92,6 +93,18 @@ it("compares distinct source contributions and explicitly reports unavailable co
   expect(unavailable.status).toBe("unavailable");
   expect(unavailable.content).toEqual([]);
   expect(unavailable.claims[0].evidence[0].kind).toBe("unavailable");
+});
+
+it("uses the edited destination when identifying a cached Reality Check source", async () => {
+  vi.stubEnv("ORIANE_LIVE_ENABLED", undefined);
+  const source = seededSources().find(({ row }) => row.profileHandle === "rnbsundaysbali")!;
+  const { intent } = interpretIntentSync({ rawIntent: "Plan a trip to Kyoto focused on beach clubs and nightlife." });
+  const response = await realityCheck(new Request("https://example.com/api/reality-check", {
+    method: "POST",
+    body: JSON.stringify({ intent, preferences: { destination: "Bali" }, contentId: source.row.id, entityId: "unknown" }),
+  }));
+  const result: RealityCheckResponse = await response.json();
+  expect(result).toMatchObject({ ok: true, data: { summary: "The requested subject was not supported by the original post." } });
 });
 
 it("deduplicates in-flight cache misses, then replays the original request ID and timestamp", async () => {

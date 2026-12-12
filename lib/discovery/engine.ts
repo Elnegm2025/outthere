@@ -36,8 +36,9 @@ export async function checkReality(request: RealityCheckRequest, client?: Oriane
     status: "unavailable", summary, content: [], analyses: [], clusters: [],
     claims: [{ id: "perspectives:unavailable", text: summary, evidence: [{ id: "perspectives:unavailable:evidence", text: summary, kind: "unavailable", contentId: request.contentId }] }],
   });
-  const plan = planDiscovery({ intent: request.intent, preferences: {} });
-  const scope = discoveryScope({ intent: request.intent, preferences: {} });
+  const context = { intent: request.intent, preferences: request.preferences ?? {} };
+  const plan = planDiscovery(context);
+  const scope = discoveryScope(context);
   const seed = availableSources().find(({ row }) => row.id === request.contentId)
     ?? await sharedSource(access?.cache, request.contentId).catch(() => undefined);
   if (!seed || !inScope(seed.row, scope)) return none("The original post is not in the matching evidence cache, so a comparison cannot be grounded.");

@@ -37,7 +37,8 @@ export function discoverRequest(value: unknown): value is DiscoverRequest {
 }
 
 export function realityRequest(value: unknown): value is RealityCheckRequest {
-  return object(value) && intent(value.intent) && text(value.contentId, 100) && optional(value.entityId, 300);
+  return object(value) && intent(value.intent) && (value.preferences === undefined || preferences(value.preferences))
+    && text(value.contentId, 100) && optional(value.entityId, 300);
 }
 
 export async function boundedJson(request: Request): Promise<unknown> {
