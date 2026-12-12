@@ -224,6 +224,23 @@ it("holds the lifetime cap against concurrent public requests and refunds only c
   expect(store.fetch.mock.calls.filter(([input]) => String(input).includes("/rest/contents/search"))).toHaveLength(1);
 });
 
+it("refunds a shared reservation when the deadline expires before a paid request is sent", async () => {
+  const fetch = transport();
+  vi.stubEnv("VERCEL", "1");
+  const deadline = new AbortController();
+  const settle = vi.fn().mockResolvedValue(undefined);
+  const reserve = vi.fn(async () => {
+    deadline.abort();
+    return { settle };
+  });
+  const client = new Oriane(48, undefined, deadline.signal, reserve);
+
+  await expect(client.search({ operator: "and" }, 1, "full")).rejects.toMatchObject({ name: "AbortError" });
+  expect(reserve).toHaveBeenCalledWith(48);
+  expect(fetch.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(0);
+  expect(settle).toHaveBeenCalledWith(0);
+});
+
 it("rate limits by IP separately from the global live concurrency limit", async () => {
   const { fetch } = publicTransport();
   vi.stubEnv("ORIANE_GLOBAL_CONCURRENCY", "1");

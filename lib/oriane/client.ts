@@ -90,8 +90,7 @@ export class Oriane {
     if (this.sharedReservation) {
       this.reserved += credits;
       const reservation = await this.sharedReservation(credits);
-      this.signal?.throwIfAborted();
-      return async (used?: number) => {
+      const settle = async (used?: number) => {
         if (used === undefined || !Number.isSafeInteger(used) || used < 0 || used > credits) return;
         try {
           await reservation.settle(used);
@@ -99,6 +98,11 @@ export class Oriane {
           // The maximum remains reserved when settlement cannot be confirmed.
         }
       };
+      if (this.signal?.aborted) {
+        await settle(0);
+        this.signal.throwIfAborted();
+      }
+      return settle;
     }
     reserveCredits(credits, this.session?.id, this.session?.limit);
     this.reserved += credits;
