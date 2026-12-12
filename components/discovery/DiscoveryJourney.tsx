@@ -162,24 +162,29 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     }
   }
 
-  async function startDiscovery() {
+  async function startDiscovery(skipOptional: boolean) {
     if (!project || !schema || !draftIntent || pending.current) return;
     if (!hasRequiredPreferences(schema, preferences)) return;
-    if (!Object.keys(overrides).length) {
-      void discover(project, draftIntent, preferences);
+    const submittedOverrides = skipOptional
+      ? Object.fromEntries(schema.controls.flatMap(({ id, required }) =>
+          required && Object.hasOwn(overrides, id) ? [[id, overrides[id]]] : []))
+      : overrides;
+    const submittedPreferences = skipOptional ? applyPreferenceDefaults(schema, draftIntent, submittedOverrides) : preferences;
+    if (!Object.keys(submittedOverrides).length) {
+      void discover(project, draftIntent, submittedPreferences);
       return;
     }
     const request = new AbortController();
     pending.current = request;
     setError(undefined);
     setBusy(true);
-    const response = await postIntent({ rawIntent: project.intent.rawIntent, answers: { ...preferences, ...overrides } }, request.signal);
+    const response = await postIntent({ rawIntent: project.intent.rawIntent, answers: { ...submittedPreferences, ...submittedOverrides } }, request.signal);
     if (request.signal.aborted) return;
     pending.current = null;
     setBusy(false);
     if (!response.ok) { setError(response.error.message); return; }
     const { intent, preferenceSchema } = response.data;
-    const updatedOverrides = Object.fromEntries(Object.entries(overrides).map(([id, value]) => [
+    const updatedOverrides = Object.fromEntries(Object.entries(submittedOverrides).map(([id, value]) => [
       id, intent.preferences[id] ?? intent.constraints[id] ?? value,
     ]));
     const values = { ...updatedOverrides, ...applyPreferenceDefaults(preferenceSchema, intent, updatedOverrides) };
@@ -304,7 +309,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
               preferences={preferences} answers={overrides} busy={busy} error={error}
               onPreference={(id, value: PreferenceValue | undefined) => setOverrides((previous) => updatePreference(previous, id, value))}
               onAnswer={(id, value) => setOverrides((previous) => updatePreference(previous, id, value))}
-              onStart={() => void startDiscovery()} />}
+              onStart={(skipOptional) => void startDiscovery(skipOptional)} />}
             {stage === "finding" && plan && <DiscoveryProgress plan={plan} pending />}
             {stage === "results" && <>
               <div className="result-tabs row spread">

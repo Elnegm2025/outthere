@@ -58,6 +58,28 @@ async function openOutcome(page: Page, type: string) {
 }
 
 test.describe("§18 cache-backed acceptance journeys", () => {
+  test("Skip optional questions omits selected answers but keeps inferred preferences", async ({ page }) => {
+    await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    await page.getByText("Solo", { exact: true }).click();
+    const budget = page.getByRole("group", { name: "What budget range feels right?" });
+    await budget.getByText("Budget-friendly", { exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Solo", exact: true })).toBeChecked();
+    await expect(budget.getByRole("radio", { name: "Budget-friendly" })).toBeChecked();
+
+    const secondIntentRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/intent") secondIntentRequests.push(request.url());
+    });
+    const discovery = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/discover");
+    await page.getByRole("button", { name: "Skip optional questions" }).click();
+    const { preferences, intent } = (await discovery).postDataJSON();
+    expect(secondIntentRequests).toEqual([]);
+    expect(preferences).toMatchObject({ destination: "Bali", durationDays: 5 });
+    expect(preferences).not.toHaveProperty("companions");
+    expect(preferences).not.toHaveProperty("budget");
+    expect(intent.constraints).not.toHaveProperty("budget");
+  });
+
   test("Bali: inferred preferences, attributed discovery, reranking, Reality Check and a persistent itinerary edit", async ({ page }, info) => {
     await expressIntent(page, "I want five days in Bali for local food and nightlife");
     await expect(page.getByLabel(/Destination/)).toHaveValue("Bali");

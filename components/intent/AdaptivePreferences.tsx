@@ -79,7 +79,7 @@ function knownValue(control: PreferenceControl, value: PreferenceValue) {
 export function AdaptivePreferences({ intent, schema, preferences, answers, onPreference, onAnswer, onStart, busy, error }: {
   intent: Intent; schema: PreferenceSchema; preferences: PreferenceValues; answers: PreferenceValues;
   onPreference: (id: string, value: PreferenceValue | undefined) => void; onAnswer: (id: string, value: string) => void;
-  onStart: () => void; busy: boolean; error?: string;
+  onStart: (skipOptional: boolean) => void; busy: boolean; error?: string;
 }) {
   const { controls, clarifications } = dedupePreferenceControls(schema, intent.clarifications);
   const missingMultiSelect = controls.some((control) => {
@@ -91,7 +91,12 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
     return value === undefined || value === "" || (Array.isArray(value) && !value.length) ? [] : [{ control, value }];
   });
   return (
-    <form className="panel stack preferences" onSubmit={(event) => { event.preventDefault(); if (!missingMultiSelect) onStart(); }}>
+    <form className="panel stack preferences" onSubmit={(event) => {
+      event.preventDefault();
+      if (missingMultiSelect) return;
+      const submit = event.nativeEvent;
+      onStart(submit instanceof SubmitEvent && submit.submitter?.getAttribute("value") === "skip-optional");
+    }}>
       <div className="row"><SlidersHorizontal size={19} className="accent-text" /> <span className="eyebrow">Make it yours</span></div>
       <h2 className="section-heading">Set the direction.</h2>
       {intent.context && <p className="muted">{intent.context}</p>}
@@ -131,7 +136,7 @@ export function AdaptivePreferences({ intent, schema, preferences, answers, onPr
       <div className="sticky-actions row">
         <button className="pill primary" disabled={busy || missingMultiSelect}>{busy ? "Updating direction…" : "Start Discovery"} <ArrowRight size={18} /></button>
         {(clarifications.length > 0 || controls.some(({ required }) => !required)) &&
-          <button type="submit" className="pill" disabled={busy || missingMultiSelect}>Skip optional questions</button>}
+          <button type="submit" value="skip-optional" className="pill" disabled={busy || missingMultiSelect}>Skip optional questions</button>}
       </div>
     </form>
   );
