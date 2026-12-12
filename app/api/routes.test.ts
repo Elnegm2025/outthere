@@ -1,11 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { POST as discover } from "./discover/route";
-import { POST as interpret } from "./intent/route";
 import { POST as realityCheck } from "./reality-check/route";
 
 it.each([
   ["discovery", discover],
-  ["intent interpretation", interpret],
   ["Reality Check", realityCheck],
 ] as const)("%s is explicitly unavailable and performs no network requests", async (_name, post) => {
   const fetch = vi.spyOn(globalThis, "fetch");
