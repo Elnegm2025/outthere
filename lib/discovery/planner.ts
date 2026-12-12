@@ -1,6 +1,6 @@
 import type { DiscoverRequest, DiscoveryPlanner } from "../contracts";
 import { BUILTIN_DOMAINS } from "../intent/domains";
-import { normalized, terms } from "./relevance";
+import { isInstructionalQuery, normalized, terms, type EvidenceTask } from "./relevance";
 
 function naturalMaterialsScope({ intent, preferences }: Pick<DiscoverRequest, "intent" | "preferences">) {
   const room = preferences.room ?? intent.constraints.room;
@@ -40,11 +40,14 @@ export function visualSearchContext({ preferences, reactions = [] }: Pick<Discov
   return [...hints, ...feedback.slice(-1)].join(", ");
 }
 
-export const planDiscovery: DiscoveryPlanner = ({ intent, preferences }) => {
+export const planDiscovery = (({ intent, preferences }) => {
   const { required, avoidDining } = discoveryScope({ intent, preferences });
   const room = naturalMaterialsScope({ intent, preferences });
   const materials = room ? `${room} natural materials` : undefined;
   const originalValues = { ...intent.constraints, ...intent.preferences };
+  const values = { ...originalValues, ...preferences };
+  const instructionalTopic = intent.domain === "food_cooking" ? values.dish
+    : intent.domain === "learning_hobby" ? values.topic : undefined;
   const placeKey = intent.domain === "travel" ? "destination" : intent.domain === "experience" ? "city" : undefined;
   const changedPlace = placeKey && typeof preferences[placeKey] === "string" && preferences[placeKey].trim() &&
     preferences[placeKey] !== originalValues[placeKey];
@@ -57,7 +60,7 @@ export const planDiscovery: DiscoveryPlanner = ({ intent, preferences }) => {
     queries: [{ strategy: "caption" as const, text: intent.goal }],
   }];
   return {
-    tasks: tasks.filter(({ id }) => !avoidDining || !id.startsWith("exp-food-drinks-")).slice(0, 6).map((task, index) => {
+    tasks: tasks.filter(({ id }) => !avoidDining || !id.startsWith("exp-food-drinks-")).slice(0, 6).map((task, index): EvidenceTask => {
       const seen = new Set<string>();
       const contextual = index === 0 && materials ? [{ strategy: "caption" as const, text: materials }, ...task.queries] : task.queries;
       const queries = contextual.map(({ strategy, text }) => ({ strategy, text: text.trim().slice(0, 240) }))
@@ -69,11 +72,13 @@ export const planDiscovery: DiscoveryPlanner = ({ intent, preferences }) => {
         }).slice(0, 5);
       if (!queries.some(({ strategy }) => strategy === "caption")) queries.unshift({ strategy: "caption", text: task.objective.slice(0, 240) });
       if (!queries.some(({ strategy }) => strategy === "visual")) queries.push({ strategy: "visual", text: task.objective.slice(0, 240) });
-      return { ...task, queries: queries.map(({ strategy, text }) => {
+      const instructional = typeof instructionalTopic === "string" &&
+        queries.some(({ text }) => isInstructionalQuery(text));
+      return { ...task, ...(instructional ? { instructionalTopic } : {}), queries: queries.map(({ strategy, text }) => {
         const words = new Set(terms(text));
         const missing = required.filter((topic) => !terms(topic).every((word) => words.has(word)));
         return { strategy, text: [text, ...missing].join(" ").slice(0, 240) };
       }) };
     }),
   };
-};
+}) satisfies DiscoveryPlanner;
