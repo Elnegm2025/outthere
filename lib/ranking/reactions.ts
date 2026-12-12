@@ -172,11 +172,14 @@ function summarizeItemTopic(
 export function buildFollowUpTasks(project: Project, reaction: Reaction): DiscoveryTask[] {
   const { content, analysis } = getContentContext(project.discovery, reaction.contentId);
   const topic = summarizeItemTopic(project, content, analysis);
+  const values = { ...project.intent.constraints, ...project.intent.preferences, ...project.preferences };
   const domainHint =
-    typeof project.intent.constraints.destination === "string"
-      ? project.intent.constraints.destination
-      : typeof project.intent.constraints.room === "string"
-        ? project.intent.constraints.room.replace(/_/g, " ")
+    typeof values.destination === "string"
+      ? values.destination
+      : typeof values.city === "string"
+        ? values.city
+        : typeof values.room === "string"
+          ? values.room.replace(/_/g, " ")
         : "";
   const suffix = domainHint ? ` ${domainHint.toLowerCase()}` : "";
 
@@ -211,7 +214,7 @@ export function buildFollowUpTasks(project: Project, reaction: Reaction): Discov
           { strategy: "caption", text: `better than ${topicLower}`.trim() },
           {
             strategy: "visual",
-            text: `distinct alternative option to ${topicLower} for ${project.intent.goal}`,
+            text: `distinct alternative option to ${topicLower}${suffix}`,
           },
         ],
       },

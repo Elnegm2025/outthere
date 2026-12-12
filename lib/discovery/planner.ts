@@ -49,8 +49,9 @@ export const planDiscovery: DiscoveryPlanner = ({ intent, preferences }) => {
   const changedPlace = placeKey && typeof preferences[placeKey] === "string" && preferences[placeKey].trim() &&
     preferences[placeKey] !== originalValues[placeKey];
   const domain = changedPlace ? BUILTIN_DOMAINS.find(({ id }) => id === intent.domain) : undefined;
+  const followUps = intent.discoveryTasks.filter(({ id }) => id.startsWith("followup-")).reverse();
   const plannedTasks = domain
-    ? domain.buildDiscoveryTasks(intent.rawIntent, domain.extract(intent.rawIntent, intent.rawIntent.toLowerCase()), { ...originalValues, ...preferences })
+    ? [...followUps, ...domain.buildDiscoveryTasks(intent.rawIntent, domain.extract(intent.rawIntent, intent.rawIntent.toLowerCase()), { ...originalValues, ...preferences })]
     : intent.discoveryTasks;
   const tasks = plannedTasks.length ? plannedTasks : [{
     id: "goal", label: "Your intention", objective: intent.goal,
