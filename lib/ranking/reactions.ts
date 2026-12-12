@@ -9,6 +9,10 @@ import type {
 } from "../contracts";
 import { slugify, tokenizeMeaningful } from "../intent/domains";
 
+export function alternativeTaskId(source: string): string {
+  return `followup-alt-${slugify(source)}`;
+}
+
 export type ReactionProfile = {
   tagWeights: Map<string, number>;
   entityWeights: Map<string, number>;
@@ -206,7 +210,7 @@ export function buildFollowUpTasks(project: Project, reaction: Reaction): Discov
     const topicLower = topic.toLowerCase();
     return [
       {
-        id: `followup-alt-${slugify(reaction.contentId ?? topic)}`,
+        id: alternativeTaskId(reaction.contentId ?? topic),
         label: `Alternatives to ${topic}`,
         objective: `Surface contrasting approaches, quieter or better-value alternatives to ${topic}.`,
         queries: [

@@ -229,6 +229,12 @@ it("keeps the room context on its own task and never returns the source as its o
   expect(alternative?.queries).not.toContainEqual(context);
   expect(result.content.map(({ id }) => id)).not.toContain(source.id);
   expect(result.ranking.map(({ contentId }) => contentId)).not.toContain(source.id);
+
+  const edited = interpretIntentSync({ rawIntent: intent.rawIntent, answers: { room: "living_room" } }).intent;
+  const rediscovered = await submit({ ...updated, intent: edited, preferences: { room: "living_room" } });
+  expect(rediscovered.plan.tasks.some(({ id }) => id.startsWith("followup-alt-"))).toBe(false);
+  expect(rediscovered.content.map(({ id }) => id)).toContain(source.id);
+  expect(rediscovered.ranking.map(({ contentId }) => contentId)).toContain(source.id);
 });
 
 it("excludes genuine dinner-venue posts when a Bali date night excludes restaurants", async () => {
