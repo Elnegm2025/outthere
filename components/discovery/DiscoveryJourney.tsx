@@ -277,7 +277,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     <MotionConfig reducedMotion="user">
       <div className="journey-root" data-theme={themeFor(draftIntent?.domain ?? project?.intent.domain ?? "")}>
       {stage === "entry" ? <IntentEntry value={raw} onChange={setRaw} onSubmit={() => void interpret()} busy={busy} error={error} />
-        : <motion.main className="wrap journey-main stack"
+        : <motion.main className="wrap journey-main stack" data-stage={stage}
           initial={reduceMotion ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
           transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 28 }}>
           {!hydrated && <p className="row muted" role="status"><CircleNotch className="spinner" size={20} /> Loading your project…</p>}
@@ -318,8 +318,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                 {liveAvailability && <p className="panel" role="status">{liveAvailability.message}</p>}
                 <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
-                  feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)} />
-                {plan && <details className="executed-plan"><summary>{discoveryStages?.length ? "How discovery worked" : "See the discovery plan"}</summary><DiscoveryProgress plan={plan} pending={false} stages={discoveryStages} /></details>}
+                  feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences)} edit={() => editPreferences(project)}
+                  progress={plan && <details className="executed-plan"><summary>{discoveryStages?.length ? "How discovery worked" : "See the discovery plan"}</summary><DiscoveryProgress plan={plan} pending={false} stages={discoveryStages} /></details>} />
               </> : <>
                 {error && <p className="panel" role="alert">{error}</p>}
                 {refreshStatus && <p className="muted" role={refreshStatus.error ? "alert" : "status"}>{refreshStatus.text}</p>}

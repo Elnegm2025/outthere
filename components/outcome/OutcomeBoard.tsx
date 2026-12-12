@@ -182,7 +182,7 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
             <Sparkle size={19} weight="fill" className="accent-text" aria-hidden="true" />
             <span className="eyebrow accent-text">{outcomeLabels[outcome.type]}</span>
           </div>
-          <h2 className="section-heading">{outcome.title}</h2>
+          <h2 className="section-heading">{template === "timeline" ? "Day by day" : template === "masonry" ? "Your design collection" : "Your next steps"}</h2>
           <p className="eyebrow">{itemCount} {itemCount === 1 ? "idea" : "ideas"} · {sources.length} supporting {sources.length === 1 ? "post" : "posts"}</p>
         </div>
         {sources.length > 0 && <div className="outcome-cover-preview source-thumbnail">
