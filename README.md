@@ -25,7 +25,7 @@ The examples are starting points, not separate flows. Custom prompts use the sam
 
 - **Retrieve cheaply first.** The server checks genuine recorded evidence and reusable search snapshots first. On a miss, `POST /rest/contents/search` retrieves basic rows by caption match. When visual retrieval is needed, `POST /rest/assets` creates a text asset for similarity search. Only shortlisted Oriane IDs get full projections for richer captions, transcripts, frames, or on-screen text where available.
 - **Keep sources traceable.** Posts show creator, platform, date, views, and an original link. Provenance keeps the original Oriane request ID and retrieval timestamp; a result is marked **Live** when freshly retrieved and **Cached** when replayed. View counts are attribution, not a quality score.
-- **Control spend.** Paid retrieval is off by default. The production demo has bounded live retrieval enabled with a **3,000-credit ceiling** and shared **Upstash Redis** cache and ledger. The server checks wallet and pricing, reserves the maximum atomically before each paid call, and refunds confirmed unused credits. Per-IP and concurrency limits apply. Cache hits do not debit credits. The Oriane key stays server-side.
+- **Control spend.** Paid retrieval is off by default. The production demo has bounded live retrieval enabled with a **6,000-credit ceiling** and shared **Upstash Redis** cache and ledger. The server checks wallet and pricing, reserves the maximum atomically before each paid call, and refunds confirmed unused credits. Per-IP and concurrency limits apply. Cache hits do not debit credits. The Oriane key stays server-side.
 
 ## Design and architecture
 

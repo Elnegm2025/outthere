@@ -106,14 +106,15 @@ function fulfilled<T>(results: PromiseSettledResult<T[]>[]) {
 export async function retrieveTasks(
   tasks: EvidenceTask[],
   client?: Oriane,
-  { exclude = new Set<string>(), minimumCached = 2, visualContext = "", scope, report, access }:
-    { exclude?: Set<string>; minimumCached?: number; visualContext?: string; scope?: RetrievalScope; report?: RetrievalReport; access?: DiscoveryAccess } = {},
+  { exclude = new Set<string>(), minimumCached = 2, visualContext = "", scope, report, access, isSupplemental }:
+    { exclude?: Set<string>; minimumCached?: number; visualContext?: string; scope?: RetrievalScope; report?: RetrievalReport; access?: DiscoveryAccess; isSupplemental?: (task: EvidenceTask) => boolean } = {},
 ) {
   const pool = availableSources().filter(({ row }) => !exclude.has(row.id) && inScope(row, scope));
-  const cached = distinct(tasks.flatMap((task) => options(task, pool)));
+  const matches = tasks.map((task) => ({ task, sources: options(task, pool) }));
+  const cached = distinct(matches.flatMap(({ sources }) => sources));
   if (!client && !access?.enabled) return cached;
 
-  const missing = tasks.filter((task) => options(task, pool).length < minimumCached);
+  const missing = matches.filter(({ sources }) => sources.length < minimumCached).map(({ task }) => task);
   if (!missing.length) return cached;
   const cache = access?.cache;
   const requestKey = `retrieval:v1:${JSON.stringify({ tasks, exclude: [...exclude].sort(), minimumCached, visualContext, scope })}`;
@@ -126,6 +127,7 @@ export async function retrieveTasks(
   } catch {
     return cached;
   }
+  if (cached.length >= minimumCached && isSupplemental && missing.every(isSupplemental)) return cached;
   const getClient = client ? async () => client : access!.getClient;
   let failed = 0;
   const settle = async (searches: Promise<Source[]>[]) => {

@@ -12,7 +12,7 @@ import { createProjectFromIntent } from "../projects/store";
 import { applyReaction } from "../ranking/reactions";
 import { analyze } from "./analyzer";
 import { checkReality, runDiscovery } from "./engine";
-import { planDiscovery, visualSearchContext } from "./planner";
+import { discoveryScope, planDiscovery, visualSearchContext } from "./planner";
 import { matchTask } from "./relevance";
 
 vi.mock("server-only", () => ({}));
@@ -94,6 +94,39 @@ it("compares distinct source contributions and explicitly reports unavailable co
   expect(unavailable.status).toBe("unavailable");
   expect(unavailable.content).toEqual([]);
   expect(unavailable.claims[0].evidence[0].kind).toBe("unavailable");
+});
+
+it.each(["", 5])("does not block a cache-backed Bali feed on supplemental warnings with duration %j", async (durationDays) => {
+  const rawIntent = "I want five days in Bali for local food and nightlife";
+  const { intent } = interpretIntentSync({ rawIntent, answers: { durationDays } });
+  const preferences = { ...intent.preferences, ...intent.constraints, durationDays };
+  const input = { intent, preferences };
+  const getClient = vi.fn(async (): Promise<Oriane> => { throw new Error("Unexpected paid retrieval"); });
+  const result = await runDiscovery(planDiscovery(input).tasks, undefined, visualSearchContext(input), discoveryScope(input), undefined, {
+    enabled: true, getClient, limit: () => undefined, onLimit: vi.fn(), release: async () => {},
+    cache: { read: async () => undefined, write: async () => {} },
+  });
+  expect(result.content).toHaveLength(16);
+  expect(result.content.every(({ provenance }) => provenance.mode === "cache")).toBe(true);
+  expect(getClient).not.toHaveBeenCalled();
+});
+
+it("returns the cached Bali Reality Check without acquiring a live client", async () => {
+  const { intent } = interpretIntentSync({ rawIntent: "I want five days in Bali for local food and nightlife" });
+  const getClient = vi.fn(async (): Promise<Oriane> => { throw new Error("Unexpected live client"); });
+  const result = await checkReality({
+    intent,
+    contentId: "cnt_4578333bb890ce1ee54402482c12",
+    preferences: { destination: "Bali", durationDays: 5, interests: ["nightlife", "food", "culture"], avoidedTags: ["bali", "food", "beach", "club"] },
+  }, undefined, {
+    enabled: true, getClient,
+    limit: () => undefined, onLimit: vi.fn(), release: async () => {},
+    cache: { read: async () => { throw new Error("Unexpected remote lookup"); }, write: async () => {} },
+  });
+  expect(result.status).toBe("compared");
+  expect(result.content).toHaveLength(3);
+  expect(result.content.every(({ provenance }) => provenance.mode === "cache")).toBe(true);
+  expect(getClient).not.toHaveBeenCalled();
 });
 
 it("uses the edited destination when identifying a cached Reality Check source", async () => {
