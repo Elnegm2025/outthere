@@ -1,10 +1,14 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { assertSpendingEnabled, reserveCredits } from "../lib/oriane/spending.mjs";
+import { sharedStore } from "../lib/cache/shared-ledger.mjs";
+import { assertSpendingEnabled, reserveCredits, usesSharedLedger } from "../lib/oriane/spending.mjs";
 
 const key = process.env.ORIANE_API_KEY?.trim();
 if (!key || process.argv[2] !== "--spend") throw Error("Set ORIANE_API_KEY and pass --spend to authorize the documented seed.");
-assertSpendingEnabled();
+const useShared = usesSharedLedger();
+const store = useShared ? sharedStore(() => {}) : undefined;
+if (useShared && !store) throw Error("Oriane shared ledger is unavailable.");
+if (!useShared) assertSpendingEnabled();
 const ledger = resolve(process.env.ORIANE_SEED_LEDGER?.trim() || ".git/oriane-seed-ledger.jsonl");
 const output = new URL("../lib/cache/seed.json", import.meta.url);
 const rows = existsSync(output) ? JSON.parse(readFileSync(output, "utf8")) : [];
@@ -35,28 +39,45 @@ let prices;
 let balance;
 
 async function request(path, body, charge) {
-  if (body !== undefined) {
-    if (!charge) throw Error("Cannot send a seed POST without reserving credits.");
-    const cost = prices.find((p) => p.reason === charge.reason && p.unit === charge.unit)?.credits * charge.quantity;
-    if (!Number.isSafeInteger(cost) || cost < 1 || reserved + cost >= 3000 || cost > balance) {
-      throw Error("Cannot reserve seed credits.");
+  let reservation;
+  let cost;
+  let lease;
+  try {
+    if (body !== undefined) {
+      if (!charge) throw Error("Cannot send a seed POST without reserving credits.");
+      cost = prices.find((p) => p.reason === charge.reason && p.unit === charge.unit)?.credits * charge.quantity;
+      if (!Number.isSafeInteger(cost) || cost < 1 || reserved + cost >= 3000 || cost > balance) {
+        throw Error("Cannot reserve seed credits.");
+      }
+      if (store) {
+        lease = await store.acquire(undefined);
+        reservation = await lease.reserve(cost);
+      } else {
+        reserveCredits(cost);
+      }
+      log({ lane: charge.lane, reason: charge.reason, reserved: cost });
+      reserved += cost;
+      balance -= cost;
     }
-    reserveCredits(cost);
-    log({ lane: charge.lane, reason: charge.reason, reserved: cost });
-    reserved += cost;
-    balance -= cost;
+    const response = await fetch("https://connect.oriane.xyz" + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+      redirect: "error",
+    });
+    const result = await response.json();
+    log({ lane: charge?.lane, path, status: response.status, requestId: result.metadata?.requestId, creditsConsumed: result.metadata?.creditsConsumed });
+    if (!response.ok || !result.metadata?.requestId) throw Error("Oriane rejected seed request.");
+    if (reservation && Array.isArray(result.data?.results) && result.data.results.length <= charge.quantity
+      && Number.isFinite(result.metadata.timestamp) && Number.isSafeInteger(result.metadata.creditsConsumed)
+      && result.metadata.creditsConsumed >= 0 && result.metadata.creditsConsumed <= cost) {
+      await reservation.settle(result.metadata.creditsConsumed);
+    }
+    return result;
+  } finally {
+    await lease?.release();
   }
-  const response = await fetch("https://connect.oriane.xyz" + path, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: body && JSON.stringify(body),
-    signal: AbortSignal.timeout(20_000),
-    redirect: "error",
-  });
-  const result = await response.json();
-  log({ lane: charge?.lane, path, status: response.status, requestId: result.metadata?.requestId, creditsConsumed: result.metadata?.creditsConsumed });
-  if (!response.ok || !result.metadata?.requestId) throw Error("Oriane rejected seed request.");
-  return result;
 }
 
 function publicRow(row) {

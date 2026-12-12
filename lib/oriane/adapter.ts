@@ -2,7 +2,7 @@ import "server-only";
 import type { DiscoveryTask, OrianeAdapter } from "../contracts";
 import type { DiscoveryAccess } from "../cache/budget";
 import { cachedSearch, cachedSources, seededSources } from "../cache/oriane";
-import { LiveUnavailable, type SharedCache } from "../cache/serverless-ledger";
+import { LiveUnavailable, type SharedCache } from "../cache/shared-ledger.mjs";
 import { matchTask, normalized, substantive, terms } from "../discovery/relevance";
 import type { Oriane } from "./client";
 import { publicRow, toSocialContent, type OrianeRow, type Source } from "./content";
