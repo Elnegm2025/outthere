@@ -329,7 +329,7 @@ describe("outcome builder, operations, and export", () => {
               id: "item-unit-content-c1",
               title: "Cafe A",
               supportingContentIds: ["c1"],
-              tasks: [{ id: "task-unit-content-c1-1", label: "Visit", completed: false, supportingContentIds: ["c1"] }],
+              tasks: [{ id: "task-unit-content-c1-1", title: "Visit", completed: false, supportingContentIds: ["c1"] }],
             },
           ],
         },
@@ -344,7 +344,7 @@ describe("outcome builder, operations, and export", () => {
 
     const withTask = addOutcomeTask(previous, "day-1", "item-unit-content-c1", {
       id: "custom-task-1",
-      label: "Book terrace table",
+      title: "Book terrace table",
       completed: false,
       supportingContentIds: ["c1"],
     });
@@ -364,7 +364,7 @@ describe("outcome builder, operations, and export", () => {
               id: "item-unit-content-c1",
               title: "Cafe A",
               supportingContentIds: ["c1"],
-              tasks: [{ id: "task-unit-content-c1-1", label: "Visit", completed: false, supportingContentIds: ["c1"] }],
+              tasks: [{ id: "task-unit-content-c1-1", title: "Visit", completed: false, supportingContentIds: ["c1"] }],
             },
           ],
         },
@@ -377,5 +377,39 @@ describe("outcome builder, operations, and export", () => {
     expect(day1.items).toHaveLength(1);
     expect(day1.items[0].id).toBe("item-unit-content-c1");
     expect(day1.items[0].tasks.some((t) => t.id === "custom-task-1")).toBe(true);
+  });
+
+  it("preserves both recommendations and creator citations when two generated items in a section share an ID", () => {
+    const previous = {
+      id: "out-2",
+      type: "mood_board" as const,
+      title: "Board",
+      sections: [
+        {
+          id: "lighting-atmosphere",
+          title: "Lighting",
+          supportingContentIds: ["ig_ABC", "ig_abc"],
+          items: [
+            {
+              id: "item-unit-content-ig-abc",
+              title: "Warm paper lantern",
+              supportingContentIds: ["ig_ABC"],
+              tasks: [],
+            },
+            {
+              id: "item-unit-content-ig-abc",
+              title: "Oak floor lamp",
+              supportingContentIds: ["ig_abc"],
+              tasks: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const merged = mergeOutcomePreservingEdits(previous, previous);
+    const section = merged.sections[0];
+    expect(section.items).toHaveLength(2);
+    expect(section.supportingContentIds).toEqual(expect.arrayContaining(["ig_ABC", "ig_abc"]));
   });
 });

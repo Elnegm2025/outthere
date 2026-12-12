@@ -402,8 +402,15 @@ export function mergeOutcomePreservingEdits(
   }
 
   const mergedSections: OutcomeSection[] = survivingRebuiltSections.map((section) => {
-    const candidateById = new Map<string, OutcomeItem>();
+    const candidatesById = new Map<string, OutcomeItem[]>();
     const generatedOrder: string[] = [];
+    const usedUserEditIds = new Set<string>();
+
+    const enqueueCandidate = (item: OutcomeItem) => {
+      const queue = candidatesById.get(item.id) ?? [];
+      queue.push(item);
+      candidatesById.set(item.id, queue);
+    };
 
     const sectionGeneratedItems = [
       ...section.items,
@@ -418,8 +425,9 @@ export function mergeOutcomePreservingEdits(
       if (movedToSection && movedToSection !== section.id) continue;
 
       const userEdited = userEditedItemById.get(generatedItem.id);
-      if (userEdited) {
-        candidateById.set(userEdited.id, userEdited);
+      if (userEdited && !usedUserEditIds.has(userEdited.id)) {
+        usedUserEditIds.add(userEdited.id);
+        enqueueCandidate(userEdited);
         generatedOrder.push(userEdited.id);
         continue;
       }
@@ -433,45 +441,50 @@ export function mergeOutcomePreservingEdits(
         ...existingUserTasks.filter((t) => !generatedTaskIds.has(t.id)),
       ];
 
-      candidateById.set(generatedItem.id, { ...generatedItem, tasks: mergedTasks });
+      enqueueCandidate({ ...generatedItem, tasks: mergedTasks });
       generatedOrder.push(generatedItem.id);
     }
 
     // Include user-added / moved items belonging to this section
     for (const userItem of userItemsBySectionId.get(section.id) ?? []) {
-      if (!deletedItemSet.has(userItem.id) && !candidateById.has(userItem.id)) {
-        candidateById.set(userItem.id, userItem);
+      if (!deletedItemSet.has(userItem.id) && !usedUserEditIds.has(userItem.id) && !candidatesById.has(userItem.id)) {
+        enqueueCandidate(userItem);
       }
     }
 
     // Preserve the user's exact ordering for items that already existed in this section,
     // then append any newly generated items in their newly ranked order.
     const mergedItems: OutcomeItem[] = [];
-    const emittedIds = new Set<string>();
     const prevSection = prevSectionById.get(section.id);
+
+    const shiftCandidate = (id: string): OutcomeItem | undefined => {
+      const queue = candidatesById.get(id);
+      if (!queue || queue.length === 0) return undefined;
+      return queue.shift();
+    };
 
     if (prevSection) {
       for (const prevItem of prevSection.items) {
-        const candidate = candidateById.get(prevItem.id);
-        if (candidate && !emittedIds.has(candidate.id)) {
+        const candidate = shiftCandidate(prevItem.id);
+        if (candidate) {
           mergedItems.push(candidate);
-          emittedIds.add(candidate.id);
         }
       }
     }
 
     for (const id of generatedOrder) {
-      const candidate = candidateById.get(id);
-      if (candidate && !emittedIds.has(id)) {
+      const candidate = shiftCandidate(id);
+      if (candidate) {
         mergedItems.push(candidate);
-        emittedIds.add(id);
       }
     }
 
-    for (const [id, candidate] of candidateById.entries()) {
-      if (!emittedIds.has(id)) {
-        mergedItems.push(candidate);
-        emittedIds.add(id);
+    for (const queue of candidatesById.values()) {
+      while (queue.length > 0) {
+        const candidate = queue.shift();
+        if (candidate) {
+          mergedItems.push(candidate);
+        }
       }
     }
 
