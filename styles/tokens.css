@@ -1,0 +1,18 @@
+:root {
+  color-scheme: dark;
+  --ink: #0b0b0e;
+  --surface: #14141a;
+  --elevated: #1c1c24;
+  --paper: #f5f3ef;
+  --muted: #a6a29a;
+  --line: #ffffff1c;
+  --theme-accent: #f05a3b;
+  --theme-secondary: #e2c29b;
+}
+
+[data-theme="default"] { --theme-accent: #f05a3b; --theme-secondary: #e2c29b; }
+[data-theme="travel"] { --theme-accent: #e86a33; --theme-secondary: #1f9d8b; }
+[data-theme="interior"] { --theme-accent: #c8a27a; --theme-secondary: #7c9a76; }
+[data-theme="lifestyle"] { --theme-accent: #df4e6b; --theme-secondary: #d8a85b; }
+[data-theme="cooking"] { --theme-accent: #e59a2e; --theme-secondary: #5a8f5e; }
+[data-theme="business"] { --theme-accent: #3b82c4; --theme-secondary: #c98a4b; }
