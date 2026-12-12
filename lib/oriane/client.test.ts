@@ -259,12 +259,26 @@ it("persists successful seed results and reports a failed Redis settlement separ
   const row = seed[0].data.results[0];
   const receipt = { metadata: { ...seed[0].metadata, creditsConsumed: 2 }, data: { results: [row] } };
   const respond = store.fetch.getMockImplementation()!;
+  const operations: string[] = [];
+  let publicSearchActive = false;
   store.fetch.mockImplementation(async (input, init) => {
     const { hostname, pathname, searchParams } = new URL(String(input));
-    if (hostname === "test.upstash.io" && String(init?.body).includes("total - held + used")
-      && store.total() > 48) return new Response(null, { status: 503 });
+    if (hostname === "test.upstash.io") {
+      const [command, script] = JSON.parse(String(init?.body)) as string[];
+      if (command === "ZREM") {
+        operations.push("release");
+        publicSearchActive = true;
+      }
+      if (script.includes("ZCARD")) {
+        operations.push("acquire");
+        if (publicSearchActive) return Response.json({ result: "concurrency_limit" });
+      }
+      if (script.includes("total - held + used") && store.total() > 48) return new Response(null, { status: 503 });
+    }
     if (pathname === "/rest/contents/search") {
-      return Response.json(searchParams.get("projection") === "full"
+      const projection = searchParams.get("projection");
+      operations.push(projection!);
+      return Response.json(projection === "full"
         ? { ...receipt, metadata: { ...receipt.metadata, creditsConsumed: 48 } } : receipt);
     }
     return respond(input, init);
@@ -281,6 +295,7 @@ it("persists successful seed results and reports a failed Redis settlement separ
   process.argv.splice(2, process.argv.length, "--spend", "bali-food");
   try {
     await expect(import("../../scripts/seed-oriane.mjs")).resolves.toBeDefined();
+    expect(operations).toEqual(["acquire", "basic", "full", "release"]);
     expect(writeSeed).toHaveBeenCalledTimes(1);
     expect(JSON.parse(writeSeed.mock.calls[0][1])).toMatchObject([{ metadata: { requestId: receipt.metadata.requestId },
       data: { results: [{ id: row.id }] } }]);
