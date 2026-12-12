@@ -64,7 +64,7 @@ export function OnboardingModal({ profile, done, skip }: { profile: Profile; don
   const [step, setStep] = useState(1);
   return (
     <Overlay headingId="taste-heading" close={skip}>
-      <div className="stack">
+      <div className="stack taste-onboarding">
         <div className="row spread">
           <span className="eyebrow accent-text">Your taste / 0{step} of 02</span>
           <button type="button" className="icon-button" onClick={skip} aria-label="Skip onboarding"><X size={18} /></button>

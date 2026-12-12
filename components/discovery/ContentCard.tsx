@@ -1,16 +1,13 @@
-import { FilmSlate } from "@phosphor-icons/react";
-import Image from "next/image";
 import type { SocialContent } from "@/lib/contracts";
 
-import { ContentAttribution, webUrl } from "./ContentAttribution";
+import { ContentAttribution } from "./ContentAttribution";
+import { ContentPreview } from "./ContentPreview";
 
 export function ContentCard({ content }: { content: SocialContent }) {
-  const thumb = webUrl(content.thumbnailUrl) ?? webUrl(content.frames[0]?.url);
   return (
     <article className="source-card">
       <div className="source-thumbnail">
-        {thumb ? <Image src={thumb} alt="" fill unoptimized sizes="(max-width: 48rem) 45vw, 280px" />
-          : <FilmSlate size={28} aria-label="Preview unavailable" />}
+        <ContentPreview content={content} sizes="(max-width: 48rem) 45vw, 280px" />
       </div>
       <div className="source-info stack">
         <ContentAttribution content={content} />

@@ -2,21 +2,20 @@
 
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookmarkSimple, Compass,
-  FilmSlate, Heart, Play, Shuffle, SlidersHorizontal, Sparkle, ThumbsDown, WarningCircle,
+  Heart, Play, Shuffle, SlidersHorizontal, Sparkle, ThumbsDown, WarningCircle,
 } from "@phosphor-icons/react";
+import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ContentAnalysis, ReactionType, SocialContent, SocialPlatform } from "@/lib/contracts";
 import { ContentAttribution, creatorLabel, webUrl } from "./ContentAttribution";
+import { ContentPreview } from "./ContentPreview";
 
 const actions = [
-  { type: "love", label: "Love it", Icon: Heart },
-  { type: "not_my_vibe", label: "Not my vibe", Icon: ThumbsDown },
-  { type: "more_like_this", label: "More like this", Icon: Sparkle },
-  { type: "alternatives", label: "Find alternatives", Icon: Shuffle },
-  { type: "reality_check", label: "Reality Check", Icon: WarningCircle },
-  { type: "save", label: "Save", Icon: BookmarkSimple },
-  { type: "refine", label: "Refine", Icon: SlidersHorizontal },
+  { type: "love", label: "Love it", caption: "Love", Icon: Heart },
+  { type: "not_my_vibe", label: "Not my vibe", caption: "Not my vibe", Icon: ThumbsDown },
+  { type: "more_like_this", label: "More like this", caption: "More like this", Icon: Sparkle },
+  { type: "alternatives", label: "Perspectives", caption: "Perspectives", Icon: Shuffle },
 ] as const;
 const embedHosts: Record<SocialPlatform, string[]> = {
   instagram: ["instagram.com", "www.instagram.com"],
@@ -40,8 +39,9 @@ function VideoPost({ content, index, total, saved, reaction, move }: {
 }) {
   const [playing, setPlaying] = useState(false);
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const reduceMotion = useReducedMotion();
   const frame = selectedFrame === null ? undefined : content.frames[selectedFrame];
-  const thumb = webUrl(frame?.url) ?? webUrl(content.thumbnailUrl) ?? webUrl(content.frames[0]?.url);
   const embed = platformEmbed(content);
   const handle = creatorLabel(content);
   const showingEmbed = playing && !!embed;
@@ -50,29 +50,65 @@ function VideoPost({ content, index, total, saved, reaction, move }: {
     {content.captionExcerpt && <p className="caption-clamp">{content.captionExcerpt}</p>}
   </>;
   return (
-    <div className="stack">
-      <div className="viewer-layout">
-        <div className="vertical-player">
+    <div className="stack video-post">
+      <motion.div className="viewer-layout" initial={reduceMotion ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }}
+        transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 280, damping: 28 }}>
+        <div className="vertical-player" data-playing={showingEmbed}
+          onPointerDown={(event) => {
+            if (event.pointerType !== "touch" || showingEmbed || (event.target instanceof Element && event.target.closest("button,a"))) return;
+            swipe.current = { x: event.clientX, y: event.clientY };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerCancel={() => { swipe.current = null; }}
+          onPointerUp={(event) => {
+            const start = swipe.current;
+            swipe.current = null;
+            if (!start) return;
+            const dx = event.clientX - start.x;
+            if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(event.clientY - start.y) * 1.4) return;
+            if (dx < 0 && index + 1 < total) move(1);
+            if (dx > 0 && index > 0) move(-1);
+          }}>
           {showingEmbed ? <iframe
             src={embed} title={`${content.platform} post by ${handle}`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen referrerPolicy="strict-origin-when-cross-origin"
           /> : <>
-            {thumb ? <Image src={thumb} alt={frame ? `Video frame at ${timeLabel(frame.timestampSeconds)}` : ""} fill unoptimized sizes="(max-width: 48rem) 80vw, 420px" />
-              : <p className="media-missing stack"><FilmSlate size={31} /> Preview unavailable</p>}
+            <ContentPreview content={content} preferred={frame?.url} alt={frame ? `Video frame at ${timeLabel(frame.timestampSeconds)}` : ""}
+              eager sizes="(max-width: 48rem) 100vw, 410px" />
             {embed && <button type="button" className="pill play-button" onClick={() => { setSelectedFrame(null); setPlaying(true); }}><Play weight="fill" size={18} /> Play original embed</button>}
           </>}
           {!showingEmbed && <div className="player-attribution">{attribution}</div>}
         </div>
-        <div className="reaction-rail" role="group" aria-label="React to this post">
-          {actions.map(({ type, label, Icon }) => (
-            <button type="button" key={type} aria-pressed={type === "save" ? saved : undefined} onClick={() => reaction(type, content.id)}>
-              <span className="icon-button"><Icon size={19} weight={type === "save" && saved ? "fill" : "regular"} /></span>
-              {type === "save" && saved ? "Saved" : label}
+        <div className="reaction-rail" role="group" aria-label="React to this post" data-playing={showingEmbed}>
+          {actions.map(({ type, label, caption, Icon }) => (
+            <button type="button" key={type} aria-label={label} onClick={() => reaction(type, content.id)}>
+              <span className="icon-button"><Icon size={19} aria-hidden="true" /></span>
+              <span className="reaction-label">{caption}</span>
             </button>
           ))}
         </div>
+      </motion.div>
+      {showingEmbed && <div className="stack embed-attribution">
+        <div><button type="button" className="pill" onClick={() => setPlaying(false)}>Back to preview</button></div>
+        {attribution}
+      </div>}
+      <div className="row viewer-actions" role="group" aria-label="Post actions">
+        <button type="button" className="pill" aria-pressed={saved} onClick={() => reaction("save", content.id)}>
+          <BookmarkSimple size={17} weight={saved ? "fill" : "regular"} /> {saved ? "Saved" : "Save"}
+        </button>
+        <button type="button" className="pill" onClick={() => reaction("reality_check", content.id)}><WarningCircle size={17} /> Reality Check</button>
+        <button type="button" className="pill" onClick={() => reaction("refine", content.id)}><SlidersHorizontal size={17} /> Refine</button>
       </div>
-      {showingEmbed && <div className="stack">{attribution}</div>}
+      <details className="post-evidence">
+        <summary>Evidence &amp; provenance</summary>
+        <dl className="stack">
+          <div><dt>Provider</dt><dd>Oriane · {content.provenance.mode === "cache" ? "Cached result" : "Live result"}</dd></div>
+          <div><dt>Request</dt><dd>{content.provenance.requestId}</dd></div>
+          <div><dt>Retrieved</dt><dd>{content.provenance.retrievedAt}</dd></div>
+          {content.transcriptExcerpt && <div><dt>Transcript excerpt</dt><dd>{content.transcriptExcerpt}</dd></div>}
+          {content.ocrExcerpt && <div><dt>On-screen text</dt><dd>{content.ocrExcerpt}</dd></div>}
+        </dl>
+      </details>
       {content.frames.length > 0 && (
         <div className="stack">
           <h3 className="eyebrow">Frames from the source</h3>
@@ -82,7 +118,7 @@ function VideoPost({ content, index, total, saved, reaction, move }: {
               return (
                 <button key={frameIndex} type="button" aria-pressed={selectedFrame === frameIndex}
                   onClick={() => { setPlaying(false); setSelectedFrame(selectedFrame === frameIndex ? null : frameIndex); }}>
-                  {url && <Image src={url} alt="" unoptimized width={96} height={62} />}
+                  <span className="frame-thumb">{url && <Image src={url} alt="" fill unoptimized sizes="96px" />}</span>
                   <span>{timeLabel(item.timestampSeconds)}</span>
                 </button>
               );
@@ -128,7 +164,7 @@ export function VerticalDiscoveryViewer({ content, analysis, savedIds, error, fe
             <button type="button" className="pill primary" onClick={retry}>Retry <ArrowRight size={17} /></button>
           </div>
         </div>
-      ) : <>
+      ) : <div className="discovery-layout">
         <VideoPost key={current.id} content={current} index={currentIndex} total={content.length}
           saved={savedIds.includes(current.id)} reaction={onReaction} move={(direction) => setIndex(currentIndex + direction)} />
         <div className="panel stack">
@@ -136,7 +172,7 @@ export function VerticalDiscoveryViewer({ content, analysis, savedIds, error, fe
           <p className="muted">{why?.reason || "Match analysis is unavailable for this post."}</p>
           {!!why?.tags.length && <div className="row">{why.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>}
         </div>
-      </>}
+      </div>}
       <div role="status">{feedback && feedback !== dismissed && <p className="feedback-toast">{feedback.text}</p>}</div>
     </section>
   );

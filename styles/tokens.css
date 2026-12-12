@@ -1,18 +1,24 @@
 :root {
   color-scheme: dark;
-  --ink: #0b0b0e;
-  --surface: #14141a;
-  --elevated: #1c1c24;
-  --paper: #f5f3ef;
-  --muted: #a6a29a;
-  --line: #ffffff1c;
-  --theme-accent: #f05a3b;
-  --theme-secondary: #e2c29b;
+  --ink: #100e10;
+  --surface: #1c1719;
+  --elevated: #2a2225;
+  --paper: #fff2e3;
+  --muted: #bdb0a8;
+  --line: #fff2e32b;
+  --brand-coral: #ff8c74;
+  --status-done: #b5d1bd;
+  --status-failed: #ffad9d;
+  --theme-accent: var(--brand-coral);
+  --theme-secondary: #ffd0b6;
+  --theme-glow: #a84335;
 }
 
-[data-theme="default"] { --theme-accent: #f05a3b; --theme-secondary: #e2c29b; }
-[data-theme="travel"] { --theme-accent: #e86a33; --theme-secondary: #1f9d8b; }
-[data-theme="interior"] { --theme-accent: #c8a27a; --theme-secondary: #7c9a76; }
-[data-theme="lifestyle"] { --theme-accent: #df4e6b; --theme-secondary: #d8a85b; }
-[data-theme="cooking"] { --theme-accent: #e59a2e; --theme-secondary: #5a8f5e; }
-[data-theme="business"] { --theme-accent: #3b82c4; --theme-secondary: #c98a4b; }
+[data-theme="default"] { --theme-accent: var(--brand-coral); --theme-secondary: #ffd0b6; --theme-glow: #a84335; }
+[data-theme="travel"] { --theme-accent: #ffad82; --theme-secondary: #ffe0ae; --theme-glow: #9c4c2e; }
+[data-theme="interior"] { --theme-accent: #dec09c; --theme-secondary: #f2daba; --theme-glow: #826042; }
+[data-theme="lifestyle"] { --theme-accent: #ff9b9d; --theme-secondary: #ffd6c6; --theme-glow: #9f3c49; }
+[data-theme="cooking"] { --theme-accent: #f5bc6f; --theme-secondary: #ffdea8; --theme-glow: #855120; }
+[data-theme="fashion"] { --theme-accent: #f3a5bf; --theme-secondary: #ffdbce; --theme-glow: #874152; }
+[data-theme="learning"] { --theme-accent: #a8c7ee; --theme-secondary: #dbe8fb; --theme-glow: #3d5681; }
+[data-theme="business"] { --theme-accent: #c0cce2; --theme-secondary: #e2d2c0; --theme-glow: #4d5970; }
