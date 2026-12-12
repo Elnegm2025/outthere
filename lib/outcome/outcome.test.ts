@@ -268,4 +268,47 @@ describe("outcome builder, operations, and export", () => {
     expect(outcome.sections.some((s) => s.id === "day-10")).toBe(true);
     expect(outcome.sections.some((s) => s.id === "practical-notes")).toBe(true);
   });
+
+  it("preserves user deletions (tombstones) and item reordering across repeated refinements", () => {
+    const { intent } = interpretIntentSync({ rawIntent: "I want to redesign my apartment in Japandi style" });
+    // Put 3 items all matching lighting so they land in the same section [a, b, c]
+    const discovery = makeSampleDiscovery(
+      ["a", "b", "c"],
+      [
+        ["lighting", "lamp", "warm"],
+        ["lighting", "lantern", "ambient"],
+        ["lighting", "cozy", "lamp"],
+      ],
+    );
+    const baseProject: Project = { ...createProjectFromIntent(intent), discovery };
+    const ranking = rankContent({ intent, preferences: {} }, discovery);
+    let outcome = buildOutcome(baseProject, ranking);
+
+    const lightingSection = outcome.sections.find((s) => s.id === "lighting-atmosphere")!;
+    expect(lightingSection.items).toHaveLength(3);
+    const [itemA, itemB, itemC] = lightingSection.items;
+
+    // Delete generated item `a` and reorder [b, c] -> [c, b]
+    outcome = removeOutcomeItem(outcome, lightingSection.id, itemA.id);
+    outcome = reorderOutcomeItems(outcome, lightingSection.id, 0, 1);
+
+    const afterEditIds = outcome.sections
+      .find((s) => s.id === lightingSection.id)!
+      .items.map((i) => i.id);
+    expect(afterEditIds).toEqual([itemC.id, itemB.id]);
+
+    // Refine once
+    const refined1 = refineOutcome({ ...baseProject, outcome }, ranking, "warmer ambient lamps");
+    const afterRefine1Ids = refined1.outcome!.sections
+      .find((s) => s.id === lightingSection.id)!
+      .items.map((i) => i.id);
+    expect(afterRefine1Ids).toEqual([itemC.id, itemB.id]);
+
+    // Refine a second time to verify tombstones and ordering persist across multiple refinements
+    const refined2 = refineOutcome(refined1, ranking, "paper lantern glow");
+    const afterRefine2Ids = refined2.outcome!.sections
+      .find((s) => s.id === lightingSection.id)!
+      .items.map((i) => i.id);
+    expect(afterRefine2Ids).toEqual([itemC.id, itemB.id]);
+  });
 });

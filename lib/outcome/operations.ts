@@ -16,6 +16,42 @@ export type OutcomeOrigin = "generated" | "user";
 
 type WithOrigin<T> = T & { origin?: OutcomeOrigin };
 
+type TrackedOutcome = Outcome & {
+  deletedItemIds?: string[];
+  deletedSectionIds?: string[];
+};
+
+function getDeletedItemIds(outcome: Outcome): string[] {
+  const raw = (outcome as TrackedOutcome).deletedItemIds;
+  return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+}
+
+function getDeletedSectionIds(outcome: Outcome): string[] {
+  const raw = (outcome as TrackedOutcome).deletedSectionIds;
+  return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+}
+
+function withTombstones(
+  outcome: Outcome,
+  deletedItemIds: string[],
+  deletedSectionIds: string[],
+): Outcome {
+  const next: TrackedOutcome = { ...outcome };
+  const uniqueItems = Array.from(new Set(deletedItemIds));
+  const uniqueSections = Array.from(new Set(deletedSectionIds));
+  if (uniqueItems.length > 0) {
+    next.deletedItemIds = uniqueItems;
+  } else {
+    delete next.deletedItemIds;
+  }
+  if (uniqueSections.length > 0) {
+    next.deletedSectionIds = uniqueSections;
+  } else {
+    delete next.deletedSectionIds;
+  }
+  return next;
+}
+
 function isUserTask(task: OutcomeTask): boolean {
   const origin = (task as WithOrigin<OutcomeTask>).origin;
   if (origin === "user") return true;
@@ -72,14 +108,20 @@ export function addOutcomeItem(
   item: OutcomeItem,
 ): Outcome {
   const trackedItem = markUserItem(item);
-  return {
-    ...outcome,
-    sections: outcome.sections.map((section) =>
-      section.id === sectionId
-        ? recomputeSectionEvidence({ ...section, items: [...section.items, trackedItem] })
-        : section,
-    ),
-  };
+  const deletedItemIds = getDeletedItemIds(outcome).filter((id) => id !== item.id);
+  const deletedSectionIds = getDeletedSectionIds(outcome);
+  return withTombstones(
+    {
+      ...outcome,
+      sections: outcome.sections.map((section) =>
+        section.id === sectionId
+          ? recomputeSectionEvidence({ ...section, items: [...section.items, trackedItem] })
+          : section,
+      ),
+    },
+    deletedItemIds,
+    deletedSectionIds,
+  );
 }
 
 export function removeOutcomeItem(
@@ -87,17 +129,28 @@ export function removeOutcomeItem(
   sectionId: string,
   itemId: string,
 ): Outcome {
-  return {
-    ...outcome,
-    sections: outcome.sections.map((section) =>
-      section.id === sectionId
-        ? recomputeSectionEvidence({
-            ...section,
-            items: section.items.filter((item) => item.id !== itemId),
-          })
-        : section,
-    ),
-  };
+  const existed = outcome.sections.some(
+    (section) => section.id === sectionId && section.items.some((item) => item.id === itemId),
+  );
+  const deletedItemIds = existed
+    ? [...getDeletedItemIds(outcome), itemId]
+    : getDeletedItemIds(outcome);
+  const deletedSectionIds = getDeletedSectionIds(outcome);
+  return withTombstones(
+    {
+      ...outcome,
+      sections: outcome.sections.map((section) =>
+        section.id === sectionId
+          ? recomputeSectionEvidence({
+              ...section,
+              items: section.items.filter((item) => item.id !== itemId),
+            })
+          : section,
+      ),
+    },
+    deletedItemIds,
+    deletedSectionIds,
+  );
 }
 
 export function updateOutcomeItem(
@@ -187,16 +240,25 @@ export function replaceOutcomeItem(
   replacement: OutcomeItem,
 ): Outcome {
   const trackedReplacement = markUserItem(replacement);
-  return {
-    ...outcome,
-    sections: outcome.sections.map((section) => {
-      if (section.id !== sectionId) return section;
-      const items = section.items.map((item) =>
-        item.id === itemId ? trackedReplacement : item,
-      );
-      return recomputeSectionEvidence({ ...section, items });
-    }),
-  };
+  const deletedItemIds = getDeletedItemIds(outcome).filter((id) => id !== replacement.id);
+  if (itemId !== replacement.id) {
+    deletedItemIds.push(itemId);
+  }
+  const deletedSectionIds = getDeletedSectionIds(outcome);
+  return withTombstones(
+    {
+      ...outcome,
+      sections: outcome.sections.map((section) => {
+        if (section.id !== sectionId) return section;
+        const items = section.items.map((item) =>
+          item.id === itemId ? trackedReplacement : item,
+        );
+        return recomputeSectionEvidence({ ...section, items });
+      }),
+    },
+    deletedItemIds,
+    deletedSectionIds,
+  );
 }
 
 export function toggleOutcomeTask(
@@ -245,17 +307,32 @@ export function addOutcomeTask(
 }
 
 export function addOutcomeSection(outcome: Outcome, section: OutcomeSection): Outcome {
-  return {
-    ...outcome,
-    sections: [...outcome.sections, recomputeSectionEvidence(markUserSection(section))],
-  };
+  const deletedItemIds = getDeletedItemIds(outcome);
+  const deletedSectionIds = getDeletedSectionIds(outcome).filter((id) => id !== section.id);
+  return withTombstones(
+    {
+      ...outcome,
+      sections: [...outcome.sections, recomputeSectionEvidence(markUserSection(section))],
+    },
+    deletedItemIds,
+    deletedSectionIds,
+  );
 }
 
 export function removeOutcomeSection(outcome: Outcome, sectionId: string): Outcome {
-  return {
-    ...outcome,
-    sections: outcome.sections.filter((s) => s.id !== sectionId),
-  };
+  const existed = outcome.sections.some((s) => s.id === sectionId);
+  const deletedItemIds = getDeletedItemIds(outcome);
+  const deletedSectionIds = existed
+    ? [...getDeletedSectionIds(outcome), sectionId]
+    : getDeletedSectionIds(outcome);
+  return withTombstones(
+    {
+      ...outcome,
+      sections: outcome.sections.filter((s) => s.id !== sectionId),
+    },
+    deletedItemIds,
+    deletedSectionIds,
+  );
 }
 
 export function mergeOutcomePreservingEdits(
@@ -264,19 +341,28 @@ export function mergeOutcomePreservingEdits(
 ): Outcome {
   if (!previous) return rebuilt;
 
+  const deletedItemIds = getDeletedItemIds(previous);
+  const deletedSectionIds = getDeletedSectionIds(previous);
+  const deletedItemSet = new Set(deletedItemIds);
+  const deletedSectionSet = new Set(deletedSectionIds);
+
   const completedTaskIds = new Set<string>();
   const userTasksByItemId = new Map<string, OutcomeTask[]>();
   const prevSectionById = new Map<string, OutcomeSection>();
   const userItemsBySectionId = new Map<string, OutcomeItem[]>();
+  const userItemSectionById = new Map<string, string>();
   const userEditedItemById = new Map<string, OutcomeItem>();
 
   for (const section of previous.sections) {
+    if (deletedSectionSet.has(section.id)) continue;
     prevSectionById.set(section.id, section);
     const userItems: OutcomeItem[] = [];
     for (const item of section.items) {
+      if (deletedItemSet.has(item.id)) continue;
       if (isUserItem(item)) {
         userItems.push(item);
         userEditedItemById.set(item.id, item);
+        userItemSectionById.set(item.id, section.id);
       }
       const extraTasks: OutcomeTask[] = [];
       for (const task of item.tasks) {
@@ -292,16 +378,24 @@ export function mergeOutcomePreservingEdits(
     }
   }
 
-  const rebuiltSectionIds = new Set(rebuilt.sections.map((s) => s.id));
-  const mergedSections: OutcomeSection[] = rebuilt.sections.map((section) => {
-    const mergedItems: OutcomeItem[] = [];
-    const includedItemIds = new Set<string>();
+  const survivingRebuiltSections = rebuilt.sections.filter((s) => !deletedSectionSet.has(s.id));
+  const rebuiltSectionIds = new Set(survivingRebuiltSections.map((s) => s.id));
+
+  const mergedSections: OutcomeSection[] = survivingRebuiltSections.map((section) => {
+    const candidateById = new Map<string, OutcomeItem>();
+    const generatedOrder: string[] = [];
 
     for (const generatedItem of section.items) {
+      if (deletedItemSet.has(generatedItem.id)) continue;
+
+      // If the user moved this item into a different section, do not duplicate it back here
+      const movedToSection = userItemSectionById.get(generatedItem.id);
+      if (movedToSection && movedToSection !== section.id) continue;
+
       const userEdited = userEditedItemById.get(generatedItem.id);
       if (userEdited) {
-        mergedItems.push(userEdited);
-        includedItemIds.add(userEdited.id);
+        candidateById.set(userEdited.id, userEdited);
+        generatedOrder.push(userEdited.id);
         continue;
       }
 
@@ -314,15 +408,45 @@ export function mergeOutcomePreservingEdits(
         ...existingUserTasks.filter((t) => !generatedTaskIds.has(t.id)),
       ];
 
-      mergedItems.push({ ...generatedItem, tasks: mergedTasks });
-      includedItemIds.add(generatedItem.id);
+      candidateById.set(generatedItem.id, { ...generatedItem, tasks: mergedTasks });
+      generatedOrder.push(generatedItem.id);
     }
 
-    // Re-attach user-added items that belonged to this section
+    // Include user-added / moved items belonging to this section
     for (const userItem of userItemsBySectionId.get(section.id) ?? []) {
-      if (!includedItemIds.has(userItem.id)) {
-        mergedItems.push(userItem);
-        includedItemIds.add(userItem.id);
+      if (!deletedItemSet.has(userItem.id) && !candidateById.has(userItem.id)) {
+        candidateById.set(userItem.id, userItem);
+      }
+    }
+
+    // Preserve the user's exact ordering for items that already existed in this section,
+    // then append any newly generated items in their newly ranked order.
+    const mergedItems: OutcomeItem[] = [];
+    const emittedIds = new Set<string>();
+    const prevSection = prevSectionById.get(section.id);
+
+    if (prevSection) {
+      for (const prevItem of prevSection.items) {
+        const candidate = candidateById.get(prevItem.id);
+        if (candidate && !emittedIds.has(candidate.id)) {
+          mergedItems.push(candidate);
+          emittedIds.add(candidate.id);
+        }
+      }
+    }
+
+    for (const id of generatedOrder) {
+      const candidate = candidateById.get(id);
+      if (candidate && !emittedIds.has(id)) {
+        mergedItems.push(candidate);
+        emittedIds.add(id);
+      }
+    }
+
+    for (const [id, candidate] of candidateById.entries()) {
+      if (!emittedIds.has(id)) {
+        mergedItems.push(candidate);
+        emittedIds.add(id);
       }
     }
 
@@ -332,17 +456,21 @@ export function mergeOutcomePreservingEdits(
     });
   });
 
-  // Preserve custom user sections intact
+  // Preserve custom user sections intact (unless explicitly deleted)
   for (const prevSection of previous.sections) {
-    if (isUserSection(prevSection, rebuiltSectionIds)) {
+    if (!deletedSectionSet.has(prevSection.id) && isUserSection(prevSection, rebuiltSectionIds)) {
       mergedSections.push(recomputeSectionEvidence(prevSection));
     }
   }
 
-  return {
-    ...rebuilt,
-    sections: mergedSections,
-  };
+  return withTombstones(
+    {
+      ...rebuilt,
+      sections: mergedSections,
+    },
+    deletedItemIds,
+    deletedSectionIds,
+  );
 }
 
 export function requestItemAlternatives(
