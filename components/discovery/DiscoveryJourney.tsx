@@ -165,13 +165,14 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   async function startDiscovery(skipOptional: boolean) {
     if (!project || !schema || !draftIntent || pending.current) return;
     if (!hasRequiredPreferences(schema, preferences)) return;
-    const submittedOverrides = skipOptional
+    const activeOverrides = skipOptional
       ? Object.fromEntries(schema.controls.flatMap(({ id, required }) =>
           required && Object.hasOwn(overrides, id) ? [[id, overrides[id]]] : []))
       : overrides;
+    const submittedOverrides = skipOptional ? { ...project.preferences, ...activeOverrides } : overrides;
     const submittedPreferences = skipOptional ? applyPreferenceDefaults(schema, draftIntent, submittedOverrides) : preferences;
-    if (!Object.keys(submittedOverrides).length) {
-      void discover(project, draftIntent, submittedPreferences);
+    if (!Object.keys(activeOverrides).length) {
+      void discover(project, draftIntent, { ...submittedOverrides, ...submittedPreferences });
       return;
     }
     const request = new AbortController();
