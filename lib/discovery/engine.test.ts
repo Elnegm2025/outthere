@@ -68,6 +68,13 @@ it("requires the outfit topic, not just the date-night setting", () => {
   expect(matchTask(outfit, fashion.row.caption!)).toMatchObject({ matches: ["date", "night", "outfit"] });
 });
 
+it("finds genuine bedroom refresh and upgrade videos for a Japandi bedroom makeover", async () => {
+  const makeover = task("Japandi bedroom makeover");
+  const discovery = await runDiscovery(planDiscovery({ intent: intent([makeover]), preferences: {} }).tasks);
+  expect(discovery.content.map(({ creator }) => creator.handle)).toEqual(expect.arrayContaining(["jeffyamazaki", "emilymargaret__"]));
+  expect(discovery.content.some(({ creator }) => creator.handle === "dantonehome_world")).toBe(false);
+});
+
 it("compares distinct source contributions and explicitly reports unavailable comparisons", async () => {
   const source = seededSources().find(({ row }) => row.profileHandle === "theinteriordesignshow")!;
   const subject = task("Japandi", "Japandi").id;

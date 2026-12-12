@@ -1,6 +1,7 @@
 import type { DiscoveryTask } from "../contracts";
 
 const stop = new Set("a an and are as at be best by find for from how i in into is it like me my new of on or real social some that the this through to top use using video videos want what where with your ideas idea practical inspiration guide guides options option examples example plan planning look looks".split(" "));
+const changeActions = new Set(["makeover", "refresh", "upgrade", "redesign", "renovation", "renovate", "remodel", "transformation", "transform"]);
 
 export function normalized(text: string) {
   return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -27,7 +28,8 @@ export function matchTask(task: DiscoveryTask, evidence: string) {
     const matches = wanted.filter((word) => found.has(word));
     if (!matches.length) continue;
     const exact = ` ${text} `.includes(` ${phrase} `);
-    if (!exact && (matches.length < 2 || matches.length !== wanted.length)) continue;
+    const topics = wanted.filter((word) => !changeActions.has(word));
+    if (!exact && (topics.length < 2 || !topics.every((word) => found.has(word)))) continue;
     const score = exact ? 0.86 + Math.min(0.12, matches.length * 0.03) : 0.71;
     if (!best || score > best.score) best = { score, matches };
   }
