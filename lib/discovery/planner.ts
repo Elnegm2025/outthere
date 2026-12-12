@@ -54,9 +54,10 @@ export const planDiscovery = (({ intent, preferences }) => {
   const domain = changedPlace ? BUILTIN_DOMAINS.find(({ id }) => id === intent.domain) : undefined;
   const followUps = intent.discoveryTasks.filter(({ id }) => id.startsWith("followup-")).reverse();
   const plannedTasks = domain
-    ? [...followUps, ...domain.buildDiscoveryTasks(intent.rawIntent, domain.extract(intent.rawIntent, intent.rawIntent.toLowerCase()), { ...originalValues, ...preferences })]
-    : intent.discoveryTasks;
-  const tasks = plannedTasks.length ? plannedTasks : [{
+    ? domain.buildDiscoveryTasks(intent.rawIntent, domain.extract(intent.rawIntent, intent.rawIntent.toLowerCase()), values)
+    : intent.discoveryTasks.filter(({ id }) => !id.startsWith("followup-"));
+  const prioritizedTasks = [...followUps, ...plannedTasks];
+  const tasks = prioritizedTasks.length ? prioritizedTasks : [{
     id: "goal", label: "Your intention", objective: intent.goal,
     queries: [{ strategy: "caption" as const, text: intent.goal }],
   }];
