@@ -4,6 +4,7 @@ import { runDiscovery } from "../../../lib/discovery/engine";
 import { discoveryScope, planDiscovery, visualSearchContext } from "../../../lib/discovery/planner";
 import { boundedJson, discoverRequest } from "../../../lib/discovery/request";
 import { rankContent } from "../../../lib/ranking/ranker";
+import { alternativeTaskId } from "../../../lib/ranking/reactions";
 
 export const maxDuration = 90;
 
@@ -18,9 +19,12 @@ export async function POST(request: Request): Promise<Response> {
     const understanding = now();
     const plan = planDiscovery(input);
     const scope = discoveryScope(input);
+    const followUp = input.reactions?.findLast(({ type }) => type === "alternatives" || type === "more_like_this" || type === "refine");
+    const source = followUp?.type === "alternatives" ? followUp.contentId : undefined;
+    const exclude = source && plan.tasks.some(({ id }) => id === alternativeTaskId(source)) ? new Set([source]) : undefined;
     const discovering = now();
     const report = { completed: 0, failed: 0 };
-    const discovery = await runDiscovery(plan.tasks, undefined, visualSearchContext(input), scope, report, live);
+    const discovery = await runDiscovery(plan.tasks, undefined, visualSearchContext(input), scope, report, live, exclude);
     const curating = now();
     const ranking = rankContent(input, discovery);
     const cached = discovery.content.filter(({ provenance }) => provenance.mode === "cache").length;

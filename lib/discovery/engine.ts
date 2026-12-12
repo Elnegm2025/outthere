@@ -26,9 +26,9 @@ export function assemble(tasks: DiscoveryTask[], sources: Source[], limit = 24):
 
 export async function runDiscovery(
   tasks: DiscoveryTask[], client?: Oriane, visualContext?: string,
-  scope?: ReturnType<typeof discoveryScope>, report?: RetrievalReport, access?: DiscoveryAccess,
+  scope?: ReturnType<typeof discoveryScope>, report?: RetrievalReport, access?: DiscoveryAccess, exclude?: Set<string>,
 ) {
-  return assemble(tasks, await retrieveTasks(tasks, client, { visualContext, scope, report, access }));
+  return assemble(tasks, await retrieveTasks(tasks, client, { visualContext, scope, report, access, exclude }));
 }
 
 export async function checkReality(request: RealityCheckRequest, client?: Oriane, access?: DiscoveryAccess): Promise<RealityCheckResult> {

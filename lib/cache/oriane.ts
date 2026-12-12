@@ -1,6 +1,6 @@
 import type { SourceMode } from "../contracts";
 import type { Snapshot, Source } from "../oriane/content";
-import type { SharedCache } from "./serverless-ledger";
+import type { SharedCache } from "./shared-ledger.mjs";
 import seed from "./seed.json";
 
 const maxEntries = 72;

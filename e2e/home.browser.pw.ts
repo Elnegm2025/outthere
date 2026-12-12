@@ -7,6 +7,35 @@ test("the OUTTHERE home page renders", async ({ page }) => {
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
 });
 
+test("discovery displays the live credit limit and actual operation statuses", async ({ page }) => {
+  const timestamp = "2026-01-01T00:00:00Z";
+  const message = "Live search has reached its credit limit. No relevant cached posts are available for this request.";
+  await page.route("**/api/discover", (route) => route.fulfill({ json: {
+    ok: true, data: {
+      content: [], analyses: [], clusters: [], ranking: [], plan: { tasks: [] },
+      liveAvailability: { reason: "credit_ceiling", message },
+      stages: [
+        { id: "understanding", status: "done", detail: "Intent understood." },
+        { id: "discovering", status: "failed", detail: "No live search ran." },
+        { id: "perspectives", status: "skipped", detail: "No comparison requested." },
+      ].map((stage) => ({ ...stage, startedAt: timestamp, finishedAt: timestamp })),
+    },
+  } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await page.getByRole("textbox", { name: /What would you like to/ }).fill("I want a Japandi bedroom makeover");
+  await page.getByRole("button", { name: "Explore" }).click();
+  await page.getByRole("button", { name: "Start Discovery" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
+  await page.getByText("See the discovery plan", { exact: true }).click();
+  const stages = page.getByRole("list", { name: "Discovery stages" });
+  await expect(stages.getByText("Understanding: Done")).toBeVisible();
+  await expect(stages.getByText("Discovering: Failed")).toBeVisible();
+  await expect(stages.getByText("Perspectives: Skipped")).toBeVisible();
+  await expect(page.getByText("Executed discovery plan", { exact: true })).toHaveCount(0);
+});
+
 test("starting discovery saves a reloadable project URL", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Skip for now" }).click();
