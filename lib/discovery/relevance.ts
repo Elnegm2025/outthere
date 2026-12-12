@@ -27,9 +27,8 @@ export function matchTask(task: DiscoveryTask, evidence: string) {
     const matches = wanted.filter((word) => found.has(word));
     if (!matches.length) continue;
     const exact = ` ${text} `.includes(` ${phrase} `);
-    // A stray hashtag or lone word from a multi-term query is not contextual evidence.
-    if (!exact && (matches.length < 2 || matches.length / wanted.length < 0.5)) continue;
-    const score = exact ? 0.86 + Math.min(0.12, matches.length * 0.03) : 0.44 + 0.27 * matches.length / wanted.length;
+    if (!exact && (matches.length < 2 || matches.length !== wanted.length)) continue;
+    const score = exact ? 0.86 + Math.min(0.12, matches.length * 0.03) : 0.71;
     if (!best || score > best.score) best = { score, matches };
   }
   return best;

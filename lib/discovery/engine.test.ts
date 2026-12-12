@@ -56,6 +56,14 @@ it("does not admit incidental hashtag matches or use views as proof of relevance
   expect(matchTask(task("Japandi bedroom"), "A day at the market. #japandi #bedroom")).toBeNull();
 });
 
+it("requires the outfit topic, not just the date-night setting", () => {
+  const dinner = seededSources().find(({ row }) => row.profileHandle === "faithamin1")!;
+  const fashion = seededSources().find(({ row }) => row.profileHandle === "lemondegourmand")!;
+  const outfit = task("Date night outfit");
+  expect(matchTask(outfit, dinner.row.caption!)).toBeNull();
+  expect(matchTask(outfit, fashion.row.caption!)).toMatchObject({ matches: ["date", "night", "outfit"] });
+});
+
 it("compares distinct source contributions and explicitly reports unavailable comparisons", async () => {
   const source = seededSources().find(({ row }) => row.profileHandle === "theinteriordesignshow")!;
   const subject = task("Japandi", "Japandi").id;
