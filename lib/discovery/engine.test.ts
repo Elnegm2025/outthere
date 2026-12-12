@@ -113,6 +113,19 @@ it("does not use a song transcript as a different perspective on Bali nightlife"
   expect(comparison.claims.every(({ evidence }) => evidence.some((item) => item.kind === "unavailable" || matchTask(nightlife, item.text)))).toBe(true);
 });
 
+it("uses full source captions for comparisons while keeping the displayed evidence excerpt clipped", async () => {
+  const source = seededSources().find(({ row }) => row.profileHandle === "faithamin1")!;
+  const restaurant = seededSources().find(({ row }) => row.profileHandle === "missfishbali")!;
+  const dinner = task("Date night dinner");
+  const comparison = await checkReality({ intent: intent([dinner]), contentId: source.row.id, entityId: dinner.id });
+  expect(comparison.status).toBe("compared");
+  expect(comparison.content.map(({ id }) => id)).toContain(restaurant.row.id);
+  const evidence = comparison.claims.flatMap((claim) => claim.evidence).find((item) => item.contentId === restaurant.row.id)!;
+  expect(evidence.text.endsWith("…")).toBe(true);
+  expect(matchTask(dinner, evidence.text)).toBeNull();
+  expect(matchTask(dinner, restaurant.row.caption!)).not.toBeNull();
+});
+
 it("passes preferences to semantic retrieval without treating them as cache relevance evidence", async () => {
   const beachClub = seededSources().find(({ row }) => row.profileHandle === "scottlimmm")!;
   const input = { intent: intent([task("Bali yoga")]), preferences: { setting: "beach clubs" } };

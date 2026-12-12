@@ -46,7 +46,7 @@ function unavailable(contentId: string, suffix: string, text: string): Claim {
   return { id, text, evidence: [{ id: `${id}:evidence`, kind: "unavailable", text, contentId }] };
 }
 
-export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: OrianeRow) {
+export function analyzeWithSourceText(tasks: DiscoveryTask[], content: SocialContent, row?: OrianeRow) {
   const passages = passagesFor(content, row);
   const entities: Entity[] = [];
   const matched = tasks.flatMap((task) => {
@@ -71,6 +71,7 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
     ...matched.map(({ passage }) => passage),
     ...passages.filter(({ source }) => source !== "caption" || matched.length === 0),
   ]);
+  const sourceTextByEvidenceId = new Map<string, string>();
   const claims: Claim[] = prioritized.slice(0, 3).flatMap((passage, index) => {
     const quote = excerpt(substantive(passage.text), 220);
     if (!quote) return [];
@@ -81,6 +82,7 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
       kind: passage.source === "ocr" ? "observed" : "creator_statement",
       ...(Number.isFinite(passage.timestampSeconds) ? { timestampSeconds: passage.timestampSeconds } : {}),
     };
+    sourceTextByEvidenceId.set(evidence.id, passage.text);
     return [{ id, text, evidence: [evidence] }];
   });
   if (!claims.length) claims.push(unavailable(content.id, "text-unavailable", "No readable source text was available."));
@@ -94,7 +96,7 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
     claims.push(unavailable(content.id, "transcript-unavailable", "Oriane did not return a transcript."));
   }
   const best = matched[0];
-  return {
+  const analysis = {
     contentId: content.id,
     relevance: best?.score ?? 0,
     reason: best ? `The ${best.passage.source === "ocr" ? "on-screen text" : best.passage.source === "metadata" ? "title" : best.passage.source} covers ${best.matches.join(", ")} for “${best.task.label}”.`
@@ -103,6 +105,11 @@ export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: Or
     claims,
     entities,
   };
+  return { analysis, sourceTextByEvidenceId };
+}
+
+export function analyze(tasks: DiscoveryTask[], content: SocialContent, row?: OrianeRow) {
+  return analyzeWithSourceText(tasks, content, row).analysis;
 }
 
 export const analyzeContent: ContentAnalyzer = async (intent, content) => analyze(intent.discoveryTasks, content);
