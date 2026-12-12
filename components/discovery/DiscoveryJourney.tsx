@@ -105,6 +105,9 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     const request = new AbortController();
     pending.current = request;
     changeProject(current.id, (stored) => ({ ...stored, intent, preferences: values }));
+    if (new URLSearchParams(window.location.search).get("project") !== current.id) {
+      window.history.replaceState(null, "", `/?project=${encodeURIComponent(current.id)}`);
+    }
     setError(undefined);
     setTab("discovery");
     setFreshIds(null);
@@ -236,6 +239,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   }
 
   function reset() {
+    window.history.replaceState(null, "", "/");
     setStage("entry");
     setProjectId(null);
     setSchema(null);
