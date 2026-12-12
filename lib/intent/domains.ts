@@ -219,12 +219,29 @@ function extractDestination(rawIntent: string): string | undefined {
     "uluwatu",
   ];
   const lower = rawIntent.toLowerCase();
+
+  // 1. Prefer a known destination explicitly targeted by a destination preposition ("to Rome", "in Bali", "visit Kyoto")
   for (const place of knownDestinations) {
-    const regex = new RegExp(`\\b${place.replace(/\s+/g, "\\s+")}\\b`, "i");
-    if (regex.test(lower)) {
+    const escaped = place.replace(/\s+/g, "\\s+");
+    const targetedRegex = new RegExp(
+      `\\b(?:to|in|around|visit|visiting|trip to|travel to|days in|nights in|week in)\\s+${escaped}\\b`,
+      "i",
+    );
+    if (targetedRegex.test(lower)) {
       return place === "nyc" ? "NYC" : titleCase(place);
     }
   }
+
+  // 2. Otherwise match a known destination that is not preceded by "from "
+  for (const place of knownDestinations) {
+    const escaped = place.replace(/\s+/g, "\\s+");
+    const fromRegex = new RegExp(`\\bfrom\\s+${escaped}\\b`, "i");
+    const regex = new RegExp(`\\b${escaped}\\b`, "i");
+    if (regex.test(lower) && !fromRegex.test(lower)) {
+      return place === "nyc" ? "NYC" : titleCase(place);
+    }
+  }
+
   const prepMatch = rawIntent.match(
     /\b(?:to|in|around|visit|visiting|trip to|travel to|days in|nights in|week in)\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)/,
   );
@@ -1364,7 +1381,29 @@ const learningHobbyDomain: DomainDefinition = {
         ? "intermediate"
         : undefined;
     const keywords = tokenizeMeaningful(rawIntent);
-    const topic = keywords.filter((k) => k !== "hobby" && k !== "hobbies" && k !== "new" && k !== "learn")[0];
+    const hobbyStopWords = new Set([
+      "hobby",
+      "hobbies",
+      "new",
+      "learn",
+      "learning",
+      "start",
+      "starting",
+      "pick",
+      "picking",
+      "try",
+      "trying",
+      "beginner",
+      "beginners",
+      "skill",
+      "skills",
+      "practice",
+      "practicing",
+      "improve",
+      "master",
+      "getting",
+    ]);
+    const topic = keywords.find((k) => !hobbyStopWords.has(k));
 
     const constraints: PreferenceValues = {};
     if (budget) constraints.budget = budget;

@@ -116,4 +116,21 @@ describe("interpretIntent", () => {
     expect(refined.intent.constraints.renterFriendly).toBe(true);
     expect(refined.intent.constraints.budget).toBe("budget");
   });
+
+  it("extracts destination rather than departure city, ignores learning verbs for hobby topics, and honors cleared answers", async () => {
+    const parisToRome = await interpretIntent({ rawIntent: "Trip from Paris to Rome" });
+    expect(parisToRome.intent.constraints.destination).toBe("Rome");
+
+    const guitar = await interpretIntent({ rawIntent: "I want to start learning guitar" });
+    expect(guitar.intent.domain).toBe("learning_hobby");
+    expect(guitar.intent.constraints.topic).toBe("Guitar");
+    expect(guitar.intent.discoveryTasks[0].queries[0].text).toContain("guitar");
+
+    const cleared = await interpretIntent({
+      rawIntent: "I want five days in Bali focused on nightlife and food",
+      answers: { interests: [] },
+    });
+    expect(cleared.intent.preferences.interests).toBeUndefined();
+    expect(cleared.intent.discoveryTasks.some((t) => t.id.includes("nightlife"))).toBe(false);
+  });
 });

@@ -131,8 +131,15 @@ export function interpretIntentSync(
     for (const [key, rawValue] of Object.entries(request.answers)) {
       if (rawValue === undefined || rawValue === null) continue;
       const coerced = coerceAnswerForControl(key, rawValue, baseSchema.controls);
-      if (typeof coerced === "string" && coerced.length === 0) continue;
-      if (Array.isArray(coerced) && coerced.length === 0) continue;
+      const isEmpty =
+        (typeof coerced === "string" && coerced.length === 0) ||
+        (Array.isArray(coerced) && coerced.length === 0);
+
+      if (isEmpty) {
+        delete constraints[key];
+        delete preferences[key];
+        continue;
+      }
 
       if (CONSTRAINT_KEYS.has(key)) {
         constraints[key] = coerced;
