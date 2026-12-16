@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, var(--font-inter), system-ui, "Segoe UI", sans-serif;
   --ink: #fff;
   --surface: #fff;
   --elevated: #f2f2f7;

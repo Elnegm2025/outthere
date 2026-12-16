@@ -13,6 +13,11 @@ test("the OUTTHERE home page renders", async ({ page }) => {
   expect(await page.locator(".studio-stage").evaluate((stage) => ({
     bottom: stage.getBoundingClientRect().bottom, viewport: innerHeight, scrollHeight: document.scrollingElement?.scrollHeight,
   }))).toEqual({ bottom: page.viewportSize()?.height, viewport: page.viewportSize()?.height, scrollHeight: page.viewportSize()?.height });
+  const lastExample = page.getByRole("button", { name: "Weekend plans" });
+  await lastExample.scrollIntoViewIfNeeded();
+  const nav = page.locator(".nav-bar");
+  const exampleRect = (await lastExample.boundingBox())!;
+  expect(exampleRect.y + exampleRect.height).toBeLessThan((await nav.boundingBox())!.y);
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Bali trip" }).click();

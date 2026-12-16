@@ -211,7 +211,7 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
         </details>
       </div>
       {template === "timeline" && outcome.sections.length > 0 && <nav className="board-days" aria-label="Itinerary sections">
-        {outcome.sections.map((section, index) => <a key={section.id} className="chip" href={`#${boardId}-day-${index}`}>
+        {outcome.sections.map((section, index) => <a key={section.id} href={`#${boardId}-day-${index}`}>
           {section.title.split(" — ")[0]}
         </a>)}
       </nav>}

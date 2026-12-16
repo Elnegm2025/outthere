@@ -131,11 +131,21 @@ test.describe("§18 cache-backed acceptance journeys", () => {
 
   test("Bali: inferred preferences, attributed discovery, reranking, Reality Check and a persistent itinerary edit", async ({ page }, info) => {
     await expressIntent(page, "I want five days in Bali for local food and nightlife");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("My Bali Escape");
+    await expect(page.getByText("I want five days in Bali for local food and nightlife", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: /Destination:/ }).click();
     await page.getByRole("button", { name: /Trip length:/ }).click();
     await expect(page.getByLabel(/Destination/)).toHaveValue("Bali");
     await expect(page.getByLabel(/Trip length/)).toHaveValue("5");
     const { feed, original } = await startDiscovery(page);
+    const actions = feed.getByRole("group", { name: "Post actions" }).first();
+    await actions.scrollIntoViewIfNeeded();
+    const actionRects = await actions.getByRole("button").evaluateAll((buttons) => buttons.map((button) => {
+      const { top, bottom } = button.getBoundingClientRect();
+      return { top, bottom };
+    }));
+    expect(new Set(actionRects.map(({ top }) => top)).size).toBe(1);
+    expect(actionRects[0].bottom).toBeLessThan((await page.locator(".nav-bar").boundingBox())!.y);
     const firstSource = await original.getAttribute("href");
     const plan = feed.getByRole("button", { name: "How discovery worked" });
     const sheet = page.getByRole("dialog", { name: "How discovery worked" });
@@ -182,6 +192,18 @@ test.describe("§18 cache-backed acceptance journeys", () => {
     await expect(editedItem.getByText("Supporting posts (1)", { exact: true })).toBeVisible();
     await expect(editedItem.getByRole("link", { name: "Open original" })).toHaveAttribute("href", /^https:\/\//);
     await editedItem.screenshot({ path: info.outputPath("bali.jpg"), type: "jpeg", quality: 75 });
+    if (info.project.name === "desktop") {
+      await page.getByRole("button", { name: "Full layout" }).click();
+      const days = board.getByRole("navigation", { name: "Itinerary sections" });
+      const picker = (await days.boundingBox())!;
+      const panel = (await page.locator(".artifact-pane").boundingBox())!;
+      expect(picker.x + picker.width).toBeLessThanOrEqual(panel.x + panel.width);
+      const lastDay = days.getByRole("link").last();
+      const target = await lastDay.getAttribute("href");
+      await lastDay.click();
+      expect(new URL(page.url()).hash).toBe(target);
+      expect(await page.locator(".artifact-pane").evaluate((pane) => pane.scrollLeft)).toBe(0);
+    }
   });
 
   test("Japandi: design preferences and an evidence-backed mood board", async ({ page }, info) => {

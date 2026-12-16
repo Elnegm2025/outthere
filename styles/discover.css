@@ -45,8 +45,10 @@
 .source-info { gap: .45rem; padding: .6rem; font-size: .77rem; overflow-wrap: anywhere; }
 .caption-clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .outcome-cover-preview .media-missing { display: none; }
-.board-days { display: flex; gap: .4rem; overflow-x: auto; padding: .4rem .32rem; margin-inline: -.32rem; }
-.board-days a { flex: 0 0 auto; border-color: var(--theme-accent); }
+.board-days { display: flex; gap: 4px; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--elevated); }
+.board-days a { display: grid; place-items: center; flex: 1 0 auto; min-height: 44px; padding-inline: 12px; border-radius: 10px; white-space: nowrap; font-size: .875rem; font-weight: 600; }
+.board-days a:is(:hover, :focus-visible) { background: var(--surface); color: var(--theme-accent); }
+.board-days a:focus-visible { outline-offset: -2px; }
 .outcome-section { border-top: 1px solid var(--line); padding-top: 1rem; scroll-margin-top: 5rem; }
 .outcome-section h3 { scroll-margin-top: 5rem; }
 .board-item { padding: .9rem; background: var(--elevated); border-radius: .9rem; border: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }

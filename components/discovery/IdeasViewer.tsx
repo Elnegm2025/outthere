@@ -49,7 +49,7 @@ export function IdeasViewer({ content, analysis, clusters, savedIds, error, feed
       <button type="button" aria-pressed={reaction[post.id] === "not_my_vibe"} onClick={() => {
         setReaction({ ...reaction, [post.id]: "not_my_vibe" }); onReaction("not_my_vibe", post.id);
       }}><ThumbsDown weight={reaction[post.id] === "not_my_vibe" ? "fill" : "regular"} size={22} />Less</button>
-      <button type="button" onClick={() => onReaction("reality_check", post.id)}><Scales size={22} />Reality Check</button>
+      <button type="button" aria-label="Reality Check" onClick={() => onReaction("reality_check", post.id)}><Scales size={22} />Check</button>
     </div>;
   };
 

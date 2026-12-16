@@ -8,6 +8,7 @@ import type {
   DiscoveryPlan, DiscoveryResult, DiscoveryStage, Intent, PreferenceSchema, PreferenceValue, PreferenceValues, Project, RankedContent, Reaction, ReactionType,
 } from "@/lib/contracts";
 import { buildOutcome } from "@/lib/outcome/builder";
+import { suggestProjectTitle } from "@/lib/projects/store";
 import { AdaptivePreferences } from "@/components/intent/AdaptivePreferences";
 import { IntentEntry } from "@/components/intent/IntentEntry";
 import { postDiscover, postIntent, postRealityCheck } from "@/components/lib/api";
@@ -57,6 +58,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   const pendingReality = useRef<AbortController | null>(null);
   const viewScroll = useRef({ discovery: 0, outcome: 0 });
   const project = projects.find((item) => item.id === projectId);
+  const projectTitle = project && (project.title === project.intent.goal || project.title === project.intent.rawIntent
+    ? suggestProjectTitle(project.intent) : project.title);
   const rankedFeed = useMemo(() => {
     if (!project) return [];
     const ranking = apiRanking ?? rankProject(project);
@@ -327,7 +330,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
               {!busy && (refining && stage === "preferences"
                 ? <button type="button" className="back-link" onClick={() => { setRefining(false); setStage("results"); }}><CaretLeft size={22} /> Back</button>
                 : newDiscovery)}
-              <h1 id="project-title" className="project-heading">{project.title}</h1>
+              <h1 id="project-title" className="project-heading">{projectTitle}</h1>
+              <p className="project-prompt muted">{project.intent.rawIntent}</p>
             </div>
             {refining && preferenceForm ? <Overlay drawer headingId="refine-heading" close={closeRefine}>
               <div className="row spread"><h2 id="refine-heading" className="section-heading">Refine</h2>
