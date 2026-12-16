@@ -2,13 +2,15 @@
 
 import { BookmarkSimple, CaretLeft, CaretRight, DotsThree, Heart, Pause, Play, Scales, ThumbsDown, X } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import type { Cluster, ContentAnalysis, DiscoveryPlan, DiscoveryStage, ReactionType, SocialContent } from "@/lib/contracts";
+import { useReducedMotion } from "@/components/lib/useReducedMotion";
 import { Overlay } from "@/components/onboarding/Overlay";
-import { ContentAttribution, webUrl } from "./ContentAttribution";
+import { ContentAttribution, creatorLabel } from "./ContentAttribution";
 import { ContentPreview } from "./ContentPreview";
 import { DiscoveryProgress } from "./DiscoveryProgress";
-import { MotionPreview } from "./MotionPreview";
 import { ReelEmbed, reelEmbedUrl } from "./ReelEmbed";
+import { VideoPreview } from "./VideoPreview";
 
 function grouped(content: SocialContent[], clusters: Cluster[]) {
   const themes = new Map<string, SocialContent[]>();
@@ -29,7 +31,9 @@ export function IdeasViewer({ content, analysis, clusters, savedIds, error, feed
   notice?: string; enabled: boolean; paused: boolean; openOutcome: () => void;
 }) {
   const [selection, setSelection] = useState<string>();
+  const reduced = useReducedMotion();
   const [playing, setPlaying] = useState(false);
+  const [previewPaused, setPreviewPaused] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [warmed, setWarmed] = useState<string[]>([]);
   const [sheet, setSheet] = useState<"more" | "stages">();
@@ -70,38 +74,38 @@ export function IdeasViewer({ content, analysis, clusters, savedIds, error, feed
     if (selection) requestAnimationFrame(() => triggers.current.get(selection)?.focus());
   }
 
-  return <section className="ideas-viewer stack" aria-label="Discovery results">
+  return <LayoutGroup><section className="ideas-viewer stack" aria-label="Discovery results">
     {notice && <p className="panel" role="status">{notice}</p>}
     {feedback && <p role="status" className="idea-feedback">{feedback.text}</p>}
     {error && <div className="panel stack"><p role="alert">{error}</p><button type="button" className="pill" onClick={retry}>Retry discovery</button></div>}
     {!error && !content.length && <div className="panel empty-state stack"><h2 className="section-heading">No matches this time</h2>
       <p className="muted">Change your preferences to look for different posts.</p><button type="button" className="pill" onClick={edit}>Edit preferences</button></div>}
-    <div className="idea-list stack" hidden={!!current}>
+    {!current && <div className="idea-list stack">
       <header className="row spread">
         <h2 className="section-heading">{content.length} {content.length === 1 ? "idea" : "ideas"}</h2>
-        {plan && <button type="button" className="pill" onClick={() => setSheet("stages")}>{content.length ? "How discovery worked" : "See the discovery plan"}</button>}
+        <div className="row">
+          {plan && <button type="button" className="pill" onClick={() => setSheet("stages")}>{content.length ? "How discovery worked" : "See the discovery plan"}</button>}
+          {!reduced && content.length > 0 && <button type="button" className="icon-button preview-toggle" aria-label={previewPaused ? "Resume idea previews" : "Pause idea previews"}
+            onClick={() => setPreviewPaused(!previewPaused)}>{previewPaused ? <Play size={18} /> : <Pause size={18} />}</button>}
+        </div>
       </header>
       {grouped(content, clusters).map(([label, posts]) => <section className="stack" key={label}>
         <h3 className="idea-theme">{label}</h3>
         {posts.map((post) => <article key={post.id} className="idea-card stack">
-          <button type="button" className="idea-media source-thumbnail" aria-label="View post" ref={(element) => {
+          <motion.button type="button" className="idea-media source-thumbnail" layoutId={reduced ? undefined : post.id}
+            transition={{ type: "spring", stiffness: 380, damping: 34 }} aria-label="View post" ref={(element) => {
             if (element) triggers.current.set(post.id, element); else triggers.current.delete(post.id);
           }} onClick={() => open(post)}>
-            <MotionPreview enabled={enabled && !paused && !current && !sheet} sizes="(min-width: 1024px) 620px, 95vw"
-              frames={[...new Set([post.thumbnailUrl, ...post.frames.map(({ url }) => url)].flatMap((url) => {
-                const safe = webUrl(url);
-                return safe ? [safe] : [];
-              }))].slice(0, 3).map((url) => ({ url }))}
-              fallback={<ContentPreview content={post} eager={content.indexOf(post) < 3} sizes="(min-width: 1024px) 620px, 95vw" />} />
-            <span className="preview-cta"><Play size={18} /> View post</span>
-          </button>
+            <VideoPreview post={post} enabled={enabled && !paused && !previewPaused && !current && !sheet}
+              poster={<ContentPreview content={post} eager={content.indexOf(post) < 3} sizes="(min-width: 1024px) 620px, 95vw" />} />
+          </motion.button>
           <ContentAttribution content={post} />
           <p>{match(post)?.reason ?? "Match analysis unavailable"}</p>
           {actionRow(post)}
         </article>)}
       </section>)}
       {!!content.length && <button type="button" className="pill primary" onClick={openOutcome}>Open your plan <CaretRight size={20} /></button>}
-    </div>
+    </div>}
     <section className="post-detail stack" hidden={!current}>
       {current && <header className="row spread">
         <button type="button" className="back-link" onClick={back}><CaretLeft size={22} /> Ideas</button>
@@ -113,8 +117,12 @@ export function IdeasViewer({ content, analysis, clusters, savedIds, error, feed
           const source = reelEmbedUrl(post);
           const selected = post.id === current?.id;
           return <div key={post.id} className="detail-player source-thumbnail" hidden={!selected}>
-            {selected && <ContentPreview content={post} preferred={frame?.url} eager sizes="(min-width: 1024px) 620px, 95vw" />}
-            {source && <ReelEmbed content={post} source={source} active={selected && enabled && playing && !paused && !sheet && !frame} />}
+            {selected && <motion.div className="detail-poster" layoutId={reduced ? undefined : post.id}
+              transition={{ type: "spring", stiffness: 380, damping: 34 }}>
+              <ContentPreview content={post} preferred={frame?.url} eager sizes="(min-width: 1024px) 620px, 95vw" />
+            </motion.div>}
+            {source && <ReelEmbed platform={post.platform} title={`${post.platform} post by ${creatorLabel(post)}`} source={source}
+              active={selected && enabled && playing && !paused && !sheet && !frame} />}
           </div>;
         })}
       </div>
@@ -151,5 +159,5 @@ export function IdeasViewer({ content, analysis, clusters, savedIds, error, feed
         </>}
       </div>
     </Overlay>}
-  </section>;
+  </section></LayoutGroup>;
 }

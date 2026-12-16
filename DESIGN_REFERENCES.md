@@ -34,7 +34,11 @@ Public LinkedIn and X research for Gather the Feeds showed the event’s focus o
 
 ## Starter previews
 
-Revolut and Luma inspired the dark palette, luminous accents, and restrained movement. Starter previews crossfade between real Oriane frame or poster URLs selected from cached creator records. Credits update with each source. The previews are inspiration, not current listings or playable clips; opening a starter only fills the prompt. Motion stops offscreen, respects reduced-motion settings, and can be paused from Discover.
+Starter and Idea previews use official muted video embeds when available. They keep the cached poster visible until the provider reports playback, and show attribution outside the media. Autoplay applies only in view, can be paused, and is disabled for reduced motion. Providers can block playback or draw their own interface and creators can bake text into a video; the browser cannot remove text encoded in the source. Starters are inspiration, not current listings: tapping one fills an editable prompt.
+
+## Liquid Glass
+
+[Apple’s materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials) keeps the glass effect on controls, not the content. [Apple’s tab bar guidance](https://developer.apple.com/design/human-interface-guidelines/tab-bars) and [WWDC26’s search design session](https://developer.apple.com/videos/play/wwdc2026/292/) informed the compacting capsule and the separate trailing search button. [Apple’s iOS 27 overview](https://www.apple.com/ios/) describes more uniform refraction, improved contrast, and a clear-to-tinted slider. OUTTHERE approximates the glass using web blur and a restrained edge highlight, with a matching preference in Profile, system light/dark mode, and a solid reduced-transparency fallback.
 
 ## Archived starter-prompt illustrations
 

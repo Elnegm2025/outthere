@@ -2,9 +2,10 @@ import { Suspense } from "react";
 import { DiscoveryJourney } from "@/components/discovery/DiscoveryJourney";
 
 async function ProjectJourney({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const { project, view } = await searchParams;
+  const { project, view, search } = await searchParams;
   const projectId = typeof project === "string" ? project : null;
-  return <DiscoveryJourney key={JSON.stringify([projectId, view])} resumeId={projectId} startOnOutcome={view === "outcome"} />;
+  return <DiscoveryJourney key={JSON.stringify([projectId, view, search])} resumeId={projectId} startOnOutcome={view === "outcome"}
+    focusOnEntry={search === "1"} />;
 }
 
 export default function Home({ searchParams }: PageProps<"/">) {

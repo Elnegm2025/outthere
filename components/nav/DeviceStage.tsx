@@ -1,8 +1,9 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { BottomNav } from "./BottomNav";
+import { useGlassTint } from "./useGlassTint";
 
 const key = "outthere:desktop-layout";
 const eventName = "outthere:layout-change";
@@ -23,14 +24,38 @@ function subscribe(listener: () => void) {
 
 export function DeviceStage({ children }: { children: ReactNode }) {
   const layout = useSyncExternalStore(subscribe, getLayout, () => "phone");
+  const tint = useGlassTint();
+  const screen = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [inlineTitle, setInlineTitle] = useState("");
+  useEffect(() => {
+    const element = screen.current;
+    if (!element) return;
+    let previous = element.scrollTop;
+    function track() {
+      if (!element) return;
+      const top = Math.max(0, element.scrollTop);
+      const title = element.querySelector("h1");
+      const edge = element.getBoundingClientRect().top + (parseFloat(getComputedStyle(element).paddingTop) || 0);
+      setInlineTitle(top > 32 && title && title.getBoundingClientRect().bottom < edge + 13 ? title.textContent ?? "" : "");
+      if (top < 32) setCompact(false);
+      else if (Math.abs(top - previous) >= 12) setCompact(top > previous);
+      else return;
+      previous = top;
+    }
+    const observer = new MutationObserver(track);
+    observer.observe(element, { childList: true, subtree: true, characterData: true });
+    element.addEventListener("scroll", track, { passive: true });
+    return () => { observer.disconnect(); element.removeEventListener("scroll", track); };
+  }, []);
   function select(value: string) {
     fallbackLayout = value;
     try { localStorage.setItem(key, value); } catch {}
     window.dispatchEvent(new Event(eventName));
   }
   return (
-    <div className="studio-stage" data-layout={layout}>
-      <div className="layout-picker" role="group" aria-label="Desktop layout">
+    <div className="studio-stage" data-layout={layout} style={{ "--glass-tint": `${60 + tint * .38}%` } as CSSProperties}>
+      <div className="layout-picker liquid-glass" role="group" aria-label="Desktop layout">
         <button type="button" aria-pressed={layout === "phone"} onClick={() => select("phone")}>iPhone</button>
         <button type="button" aria-pressed={layout === "full"} onClick={() => select("full")}>Full layout</button>
       </div>
@@ -45,8 +70,9 @@ export function DeviceStage({ children }: { children: ReactNode }) {
               <rect x="42" y="5" width="11" height="5" rx="1"/><path d="M56 5h2v5h-2z"/>
             </svg>
           </div>
-          <div className="screen-scroll" id="screen-scroll">{children}</div>
-          <BottomNav />
+          <div className="screen-scroll" id="screen-scroll" ref={screen}>{children}</div>
+          <div className="inline-nav liquid-glass" aria-hidden="true" data-visible={!!inlineTitle}>{inlineTitle}</div>
+          <BottomNav compact={compact} />
           <div className="device-home" aria-hidden="true" />
         </div>
       </div>

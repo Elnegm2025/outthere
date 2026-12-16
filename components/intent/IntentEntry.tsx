@@ -1,26 +1,26 @@
 "use client";
 
-import { ArrowRight, ArrowUpRight, CaretRight, MagnifyingGlass, Pause, Play } from "@phosphor-icons/react";
+import { ArrowRight, CaretRight, MagnifyingGlass, Pause, Play } from "@phosphor-icons/react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState } from "react";
-import { MotionPreview } from "@/components/discovery/MotionPreview";
+import { useEffect, useRef, useState } from "react";
+import { VideoPreview } from "@/components/discovery/VideoPreview";
 import { useOutthere } from "@/components/providers/OutthereProvider";
 import { projectHref } from "@/components/lib/projectView";
 import { useReducedMotion } from "@/components/lib/useReducedMotion";
 import { starters } from "./starterPreviews";
 
-export function IntentEntry({ value, onChange, onSubmit, busy, error }: {
-  value: string; onChange: (value: string) => void; onSubmit: () => void; busy: boolean; error?: string;
+export function IntentEntry({ value, onChange, onSubmit, busy, error, focusOnEntry }: {
+  value: string; onChange: (value: string) => void; onSubmit: () => void; busy: boolean; error?: string; focusOnEntry?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [paused, setPaused] = useState(false);
+  useEffect(() => { if (focusOnEntry) input.current?.focus(); }, [focusOnEntry]);
   const reduced = useReducedMotion();
   const { projects } = useOutthere();
   const recent = projects.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   return (
     <main className="wrap page-section native-home">
-      <p className="home-kicker">OUTTHERE <span> / </span> DISCOVERY</p>
       <h1 className="page-heading">Discover</h1>
       <p className="home-intro">Find your next good idea through real people.</p>
       <form className="goal-composer" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
@@ -43,17 +43,16 @@ export function IntentEntry({ value, onChange, onSubmit, busy, error }: {
             onClick={() => setPaused(!paused)}>{paused ? <Play size={18} /> : <Pause size={18} />}</button>}
         </div>
         <div className="ideas-examples">
-          {starters.map(({ title, prompt, frames }) => {
-            const sizes = "(max-width: 600px) 50vw, 420px";
+          {starters.map((starter) => {
+            const { title, prompt, poster, credit } = starter;
             return <button key={title} type="button" className="idea-example" disabled={busy} aria-label={title}
               onClick={() => { onChange(prompt); input.current?.focus(); }}>
               <span className="idea-example-photo">
-                <MotionPreview frames={frames} sizes={sizes} enabled={!paused} loop fallback={
-                  <Image src={frames[0].url} alt="" fill unoptimized sizes={sizes} />
+                <VideoPreview post={starter} enabled={!paused} portrait={starter.portrait} poster={
+                  <Image src={poster} alt="" fill unoptimized sizes="(max-width: 600px) 50vw, 420px" />
                 } />
-                <ArrowUpRight className="starter-arrow" size={19} aria-hidden="true" />
               </span>
-              <strong>{title}</strong>
+              <span className="starter-meta"><strong>{title}</strong><small className="starter-credit">{credit}</small></span>
             </button>;
           })}
         </div>

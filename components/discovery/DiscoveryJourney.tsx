@@ -27,7 +27,9 @@ import { IdeasViewer } from "./IdeasViewer";
 
 type Stage = "entry" | "preferences" | "finding" | "results";
 
-export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: string | null; startOnOutcome: boolean }) {
+export function DiscoveryJourney({ resumeId, startOnOutcome, focusOnEntry }: {
+  resumeId: string | null; startOnOutcome: boolean; focusOnEntry?: boolean;
+}) {
   const {
     hydrated, profile, projects, createOrUpdateProject, changeProject,
     setActiveProjectId, reactToContent, updateOutcome,
@@ -315,7 +317,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   return (
     <MotionConfig reducedMotion="user">
       <div className="journey-root">
-      {stage === "entry" ? <IntentEntry value={raw} onChange={setRaw} onSubmit={() => void interpret()} busy={busy} error={error} />
+      {stage === "entry" ? <IntentEntry value={raw} onChange={setRaw} onSubmit={() => void interpret()} busy={busy} error={error} focusOnEntry={focusOnEntry} />
         : <motion.main className="wrap journey-main stack" data-stage={stage}
           initial={reduceMotion ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
           transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 28 }}>

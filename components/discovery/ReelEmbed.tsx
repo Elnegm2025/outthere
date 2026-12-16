@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SocialContent } from "@/lib/contracts";
-import { creatorLabel, webUrl } from "./ContentAttribution";
+import { webUrl } from "./ContentAttribution";
+
+type EmbedPost = Pick<SocialContent, "platform" | "embedUrl">;
+const tiktokChrome = ["progress_bar", "play_button", "volume_control", "fullscreen_button",
+  "timestamp", "music_info", "description", "rel", "native_context_menu", "closed_caption"];
 
 type YouTubePlayer = {
   mute: () => void;
@@ -41,21 +45,31 @@ function getYouTube() {
   return youtube;
 }
 
-export function reelEmbedUrl(content: SocialContent) {
+export function reelEmbedUrl(content: EmbedPost, preview = false) {
   const source = webUrl(content.embedUrl);
   if (!source) return null;
   const url = new URL(source);
   if (content.platform === "tiktok" && ["tiktok.com", "www.tiktok.com"].includes(url.hostname)
     && /^\/player\/v1\/\d+$/.test(url.pathname)) {
-    url.searchParams.set("autoplay", "0");
+    url.searchParams.set("autoplay", preview ? "1" : "0");
+    url.searchParams.set("loop", preview ? "1" : "0");
     url.searchParams.set("force_muted", "1");
     url.searchParams.set("controls", "0");
+    tiktokChrome.forEach((name) => url.searchParams.set(name, "0"));
   } else if (content.platform === "youtube" && ["youtube.com", "www.youtube.com", "www.youtube-nocookie.com"].includes(url.hostname)
     && /^\/embed\/[\w-]{11}$/.test(url.pathname)) {
-    url.searchParams.set("autoplay", "0");
+    url.searchParams.set("autoplay", preview ? "1" : "0");
     url.searchParams.set("enablejsapi", "1");
     url.searchParams.set("controls", "0");
     url.searchParams.set("playsinline", "1");
+    url.searchParams.set("mute", "1");
+    url.searchParams.set("cc_load_policy", "0");
+    url.searchParams.set("iv_load_policy", "3");
+    url.searchParams.set("disablekb", "1");
+    if (preview) {
+      url.searchParams.set("loop", "1");
+      url.searchParams.set("playlist", url.pathname.split("/").pop()!);
+    }
     if (typeof window !== "undefined") url.searchParams.set("origin", window.location.origin);
   } else {
     return null;
@@ -63,7 +77,9 @@ export function reelEmbedUrl(content: SocialContent) {
   return url.href;
 }
 
-export function ReelEmbed({ content, source, active }: { content: SocialContent; source: string; active: boolean }) {
+export function ReelEmbed({ platform, title, source, active }: {
+  platform: SocialContent["platform"]; title: string; source: string; active: boolean;
+}) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [player, setPlayer] = useState<{ play: () => void; pause: () => void }>();
   const [playing, setPlaying] = useState(false);
@@ -71,7 +87,7 @@ export function ReelEmbed({ content, source, active }: { content: SocialContent;
   useEffect(() => {
     const frame = iframe.current;
     if (!frame) return;
-    if (content.platform === "youtube") {
+    if (platform === "youtube") {
       let disposed = false;
       let youtubePlayer: YouTubePlayer | undefined;
       void getYouTube().then((api) => {
@@ -102,14 +118,14 @@ export function ReelEmbed({ content, source, active }: { content: SocialContent;
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [content.platform, source]);
+  }, [platform, source]);
 
   useEffect(() => {
     if (active) player?.play();
     else player?.pause();
   }, [active, player]);
 
-  return <iframe ref={iframe} src={source} title={`${content.platform} post by ${creatorLabel(content)}`} aria-hidden="true"
+  return <iframe ref={iframe} src={source} title={title} aria-hidden="true"
     data-playing={active && playing} tabIndex={-1} allow="autoplay; encrypted-media; picture-in-picture"
     referrerPolicy="strict-origin-when-cross-origin" />;
 }
