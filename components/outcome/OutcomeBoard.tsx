@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowClockwise, ArrowDown, ArrowUp, Clipboard, DownloadSimple, PencilSimple, Plus, ShareNetwork, Shuffle, SlidersHorizontal, Sparkle, Trash } from "@phosphor-icons/react";
-import { useId, useState } from "react";
+import { ArrowClockwise, ArrowDown, ArrowUp, Check, Clipboard, DotsSixVertical, DotsThree, DownloadSimple, Export, PencilSimple, Plus, Shuffle, SlidersHorizontal, Trash } from "@phosphor-icons/react";
+import { useId, useRef, useState } from "react";
 import type { OutcomeItem, OutcomeSection, SocialContent } from "@/lib/contracts";
 import { addOutcomeItem, removeOutcomeItem, updateOutcomeItem } from "../../lib/outcome/operations";
-import { creatorLabel, webUrl } from "@/components/discovery/ContentAttribution";
-import { ContentCard } from "@/components/discovery/ContentCard";
+import { ContentAttribution, creatorLabel, webUrl } from "@/components/discovery/ContentAttribution";
 import { ContentPreview } from "@/components/discovery/ContentPreview";
 import { markdownFor, moveItem } from "@/components/lib/journey";
 import { selectOutcomeSource, separatePersonalNotes } from "@/components/lib/outcomeEvidence";
@@ -15,19 +14,19 @@ import { outcomeLabels } from "@/components/lib/themes";
 function EvidenceCards({ ids, content }: { ids: string[]; content: SocialContent[] }) {
   if (ids.length === 0) return null;
   return (
-    <details className="evidence-cards">
-      <summary>Supporting posts ({ids.length})</summary>
-      <div className="source-grid">
+    <section className="evidence-cards">
+      <h5>Supporting posts ({ids.length})</h5>
+      <div className="stack">
         {[...new Set(ids)].map((id) => {
           const source = content.find((item) => item.id === id);
-          return source ? <ContentCard key={id} content={source} /> : <p key={id} className="muted">Source unavailable.</p>;
+          return source ? <ContentAttribution key={id} content={source} /> : <p key={id} className="muted">Source unavailable.</p>;
         })}
       </div>
-    </details>
+    </section>
   );
 }
 
-function AddItem({ content, add }: { content: SocialContent[]; add: (item: OutcomeItem) => void }) {
+function AddItem({ content, add, timeline }: { content: SocialContent[]; add: (item: OutcomeItem) => void; timeline: boolean }) {
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState("");
   const source = selectOutcomeSource(content, selected);
@@ -45,24 +44,26 @@ function AddItem({ content, add }: { content: SocialContent[]; add: (item: Outco
           {content.map((post) => <option key={post.id} value={post.id}>{creatorLabel(post)} · {post.platform}{post.captionExcerpt ? ` — ${post.captionExcerpt.slice(0, 55)}` : ""}</option>)}
         </select>
       </label> : <p className="muted">Discover a supporting post before adding an outcome item. You can add an unsourced personal note below.</p>}
-      <div><button className="pill" disabled={!title.trim() || !source}><Plus size={17} /> Add item</button></div>
+      <div><button className="pill" disabled={!title.trim() || !source}><Plus size={17} /> {timeline ? "Add stop" : "Add item"}</button></div>
     </form>
   );
 }
 
-function BoardItem({ item, index, section, content, template, change, remove, move, requestAlternative }: {
-  item: OutcomeItem; index: number; section: OutcomeSection; content: SocialContent[]; template: string;
+function BoardItem({ item, index, section, content, template, editing, change, remove, move, drag, drop, requestAlternative }: {
+  item: OutcomeItem; index: number; section: OutcomeSection; content: SocialContent[]; template: string; editing: boolean;
   change: (item: OutcomeItem) => void; remove: () => void; move: (direction: number) => void; requestAlternative: (id: string) => void;
+  drag: (active: boolean) => void; drop: () => void;
 }) {
   const source = content.find((post) => post.id === item.supportingContentIds[0]);
   const replacements = content.filter((post) => !item.supportingContentIds.includes(post.id));
   return (
-    <article className="board-item stack">
+    <article className="board-item stack" onDragOver={(event) => { if (editing) event.preventDefault(); }}
+      onDrop={(event) => { if (editing) { event.preventDefault(); drop(); } }}>
       {template === "timeline" && <span className="eyebrow accent-text">Stop {String(index + 1).padStart(2, "0")}</span>}
       {template === "timeline" && source && <div className="outcome-stop-preview source-thumbnail">
         <ContentPreview content={source} sizes="140px" />
       </div>}
-      {template === "masonry" && source && <ContentCard content={source} />}
+      {template === "masonry" && source && <div className="source-thumbnail"><ContentPreview content={source} sizes="240px" /></div>}
       <h4>{item.title}</h4>
       {item.description && <p className="muted">{item.description}</p>}
       {!!item.tasks.length && <ul className="stack">
@@ -80,7 +81,12 @@ function BoardItem({ item, index, section, content, template, change, remove, mo
         ))}
       </ul>}
       <EvidenceCards ids={item.supportingContentIds} content={content} />
-      <div className="row" aria-label={`Edit ${item.title}`} role="group">
+      {editing && <><div className="row" aria-label={`Edit ${item.title}`} role="group">
+        <span className="drag-handle" aria-hidden="true" draggable onDragStart={(event) => {
+          event.dataTransfer.setData("text/plain", item.id);
+          event.dataTransfer.effectAllowed = "move";
+          drag(true);
+        }} onDragEnd={() => drag(false)}><DotsSixVertical size={22} /></span>
         <button type="button" className="icon-button" disabled={index === 0} aria-label="Move item up" onClick={() => move(-1)}><ArrowUp size={16} /></button>
         <button type="button" className="icon-button" disabled={index === section.items.length - 1} aria-label="Move item down" onClick={() => move(1)}><ArrowDown size={16} /></button>
         <button type="button" className="icon-button" aria-label="Remove item" onClick={remove}><Trash size={16} /></button>
@@ -94,7 +100,7 @@ function BoardItem({ item, index, section, content, template, change, remove, mo
           <option value="">Choose a post</option>
           {replacements.map((post) => <option key={post.id} value={post.id}>{creatorLabel(post)} · {post.platform}{post.captionExcerpt ? ` — ${post.captionExcerpt.slice(0, 55)}` : ""}</option>)}
         </select>
-      </label>}
+      </label>}</>}
     </article>
   );
 }
@@ -136,6 +142,8 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
 }) {
   const boardId = useId();
   const [exportStatus, setExportStatus] = useState("");
+  const [editing, setEditing] = useState(false);
+  const dragged = useRef<{ section: string; item: string }>(null);
   const outcome = separatePersonalNotes(storedOutcome);
   const { personalNotes } = outcome;
   const template = outcome.type === "itinerary" ? "timeline" : outcome.type === "mood_board" ? "masonry" : "plan";
@@ -145,7 +153,6 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
     ...section.items.flatMap((item) => [...item.supportingContentIds, ...item.tasks.flatMap((task) => task.supportingContentIds)]),
   ]));
   const sources = content.filter(({ id }) => evidenceIds.has(id));
-  const editTarget = `${boardId}-sections`;
 
   async function copyMarkdown() {
     try {
@@ -178,24 +185,38 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
     <section className="stack outcome-board" aria-label="Editable outcome board">
       <header className="outcome-cover">
         <div className="outcome-cover-copy stack">
-          <div className="row">
-            <Sparkle size={19} weight="fill" className="accent-text" aria-hidden="true" />
-            <span className="eyebrow accent-text">{outcomeLabels[outcome.type]}</span>
-          </div>
-          <h2 className="section-heading">{template === "timeline" ? "Day by day" : template === "masonry" ? "Your design collection" : "Your next steps"}</h2>
+          <h2 className="section-heading">{outcomeLabels[outcome.type]}</h2>
           <p className="eyebrow">{itemCount} {itemCount === 1 ? "idea" : "ideas"} · {sources.length} supporting {sources.length === 1 ? "post" : "posts"}</p>
         </div>
         {sources.length > 0 && <div className="outcome-cover-preview source-thumbnail">
           <ContentPreview content={sources[0]} sizes="(max-width: 48rem) 75vw, 390px" />
         </div>}
       </header>
+      <div className="board-toolbar row" role="group" aria-label="Outcome actions">
+        <button className="pill" type="button" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+          {editing ? <Check size={22} /> : <PencilSimple size={22} />}{editing ? "Done" : "Edit"}</button>
+        <details className="export-menu">
+          <summary className="pill"><Export size={22} /> Share</summary>
+          <div className="stack">
+            <button type="button" className="pill" onClick={copyMarkdown}><Clipboard size={17} /> Copy Markdown</button>
+            <button type="button" className="pill" onClick={download}><DownloadSimple size={17} /> Download JSON</button>
+          </div>
+        </details>
+        <details className="export-menu">
+          <summary className="icon-button" aria-label="More outcome actions"><DotsThree size={24} /></summary>
+          <div className="stack">
+            <button type="button" className="pill" onClick={refine}><SlidersHorizontal size={18} /> Refine</button>
+            <button type="button" className="pill" disabled={!content.length} onClick={refresh}><ArrowClockwise size={18} /> Refresh outcome</button>
+          </div>
+        </details>
+      </div>
       {template === "timeline" && outcome.sections.length > 0 && <nav className="board-days" aria-label="Itinerary sections">
-        {outcome.sections.map((section, index) => <a key={section.id} className="chip" href={`#${boardId}-day-${index}`}>
+        {outcome.sections.map((section, index) => <a key={section.id} href={`#${boardId}-day-${index}`}>
           {section.title.split(" — ")[0]}
         </a>)}
       </nav>}
       <p role="status" className="muted">{exportStatus}</p>
-      {outcome.sections.length === 0 && <div className="stack" id={editTarget} tabIndex={-1}>
+      {outcome.sections.length === 0 && <div className="stack">
         <p className="muted">There are no sections on this board yet.</p>
         <div><button type="button" className="pill" onClick={() => change({
           ...outcome, sections: [{ id: crypto.randomUUID(), title: "Ideas worth keeping", items: [], supportingContentIds: [] }],
@@ -203,12 +224,12 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
       </div>}
       {outcome.sections.map((section, index) => (
         <section key={section.id} className="outcome-section stack" id={`${boardId}-day-${index}`}>
-          <h3 id={index === 0 ? editTarget : undefined} tabIndex={index === 0 ? -1 : undefined}>{section.title}</h3>
+          <h3>{section.title}</h3>
           <EvidenceCards ids={section.supportingContentIds} content={content} />
           {section.items.length === 0 && <p className="muted">Nothing on this section yet. Add an idea below.</p>}
           <div className={`board-${template}`}>
             {section.items.map((item, index) => (
-              <BoardItem key={item.id} item={item} index={index} section={section} content={content} template={template}
+              <BoardItem key={item.id} item={item} index={index} section={section} content={content} template={template} editing={editing}
                 change={(next) => change(updateOutcomeItem(outcome, section.id, item.id, next))}
                 remove={() => change({
                   ...removeOutcomeItem(outcome, section.id, item.id),
@@ -222,27 +243,30 @@ export function OutcomeBoard({ outcome: storedOutcome, content, change, requestA
                     sections: outcome.sections.map((entry) => entry.id === section.id ? { ...entry, items } : entry),
                   });
                 }}
+                drag={(active) => { dragged.current = active ? { section: section.id, item: item.id } : null; }}
+                drop={() => {
+                  if (dragged.current?.section !== section.id || dragged.current.item === item.id) return;
+                  const moving = section.items.find((entry) => entry.id === dragged.current?.item);
+                  if (!moving) return;
+                  const items = section.items.filter(({ id }) => id !== moving.id);
+                  items.splice(index, 0, moving);
+                  dragged.current = null;
+                  change({
+                    ...outcome,
+                    itemOrder: { ...outcome.itemOrder, [section.id]: items.map(({ id }) => id) },
+                    sections: outcome.sections.map((entry) => entry.id === section.id ? { ...entry, items } : entry),
+                  });
+                }}
                 requestAlternative={requestAlternative} />
             ))}
           </div>
-          <AddItem content={content} add={(item) => change(addOutcomeItem(outcome, section.id, item))} />
+          <details className="add-stop" open={editing || undefined}>
+            <summary className="pill"><Plus size={22} /> {template === "timeline" ? "Add a stop" : "Add an item"}</summary>
+            <AddItem timeline={template === "timeline"} content={content} add={(item) => change(addOutcomeItem(outcome, section.id, item))} />
+          </details>
         </section>
       ))}
       <PersonalNotes notes={personalNotes} change={(notes) => change({ ...outcome, personalNotes: notes })} />
-      <div className="board-toolbar row" role="group" aria-label="Outcome actions">
-        <a className="pill" href={`#${editTarget}`}><PencilSimple size={18} /> Edit</a>
-        <button type="button" className="pill" onClick={refine}><SlidersHorizontal size={18} /> Refine</button>
-        <button type="button" className="pill toolbar-refresh" disabled={!content.length} onClick={refresh}>
-          <ArrowClockwise size={18} aria-hidden="true" /><span>Refresh outcome</span>
-        </button>
-        <details className="export-menu">
-          <summary className="pill"><ShareNetwork size={18} /> Share / Export</summary>
-          <div className="stack">
-            <button type="button" className="pill" onClick={copyMarkdown}><Clipboard size={17} /> Copy Markdown</button>
-            <button type="button" className="pill" onClick={download}><DownloadSimple size={17} /> Download JSON</button>
-          </div>
-        </details>
-      </div>
     </section>
   );
 }
