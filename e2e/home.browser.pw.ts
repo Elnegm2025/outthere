@@ -13,16 +13,16 @@ test("the OUTTHERE home page renders", async ({ page }) => {
   expect(await page.locator(".studio-stage").evaluate((stage) => ({
     bottom: stage.getBoundingClientRect().bottom, viewport: innerHeight, scrollHeight: document.scrollingElement?.scrollHeight,
   }))).toEqual({ bottom: page.viewportSize()?.height, viewport: page.viewportSize()?.height, scrollHeight: page.viewportSize()?.height });
-  const lastExample = page.getByRole("button", { name: "Weekend plans" });
+  const lastExample = page.getByRole("button", { name: "Your weekend plans" });
   await lastExample.scrollIntoViewIfNeeded();
   const nav = page.locator(".nav-bar");
   const exampleRect = (await lastExample.boundingBox())!;
   expect(exampleRect.y + exampleRect.height).toBeLessThan((await nav.boundingBox())!.y);
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Bali trip" }).click();
+  await page.getByRole("button", { name: "Date night", exact: true }).click();
   const goal = page.getByRole("textbox", { name: "What do you want to plan?" });
-  await expect(goal).toHaveValue(/Bali/);
+  await expect(goal).toHaveValue(/date night/);
   await expect(goal).toBeFocused();
   const layout = page.getByRole("group", { name: "Desktop layout" });
   if (framed) {
@@ -30,11 +30,29 @@ test("the OUTTHERE home page renders", async ({ page }) => {
     await layout.getByRole("button", { name: "Full layout" }).click();
     await expect(page.locator(".device-status")).toBeHidden();
     await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
-    await expect(goal).toHaveValue(/Bali/);
+    await expect(goal).toHaveValue(/date night/);
     await page.reload();
     await expect(layout.getByRole("button", { name: "Full layout" })).toHaveAttribute("aria-pressed", "true");
   } else await expect(layout).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test("starter previews use cached media, can be paused and respect reduced motion", async ({ page }) => {
+  await page.route("https://social-catalog-static.oriane.xyz/**", (route) => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+  }));
+  await page.goto("/");
+  const starter = page.getByRole("button", { name: "Date night", exact: true });
+  const preview = starter.locator(".motion-preview");
+  await expect(preview).toHaveAttribute("data-moving", "true");
+  await expect(preview.locator(".motion-frame[data-active=true]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Pause previews" }).click();
+  await expect(preview).toHaveAttribute("data-moving", "false");
+  await page.getByRole("button", { name: "Resume previews" }).click();
+  await expect(preview).toHaveAttribute("data-moving", "true");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(preview.locator(".motion-frame")).toHaveCount(0);
+  await expect(preview).toHaveAttribute("data-moving", "false");
 });
 
 test("post detail preloads neighbors and retains its explicitly played muted player", async ({ page }) => {

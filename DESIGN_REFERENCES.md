@@ -6,7 +6,7 @@ OUTTHERE uses system typography, device appearance, Phosphor symbols, and genuin
 
 | iOS reference | Pattern adapted in OUTTHERE |
 | --- | --- |
-| [Airbnb Explore](https://mobbin.com/screens/a2b6fd8b-c770-4bf0-b40c-64e075d6c9df), [Places](https://mobbin.com/screens/d2213fde-5b92-4423-8a9b-daec5d3ebdcd) | One editable goal field, with photographic examples and captions outside the images. |
+| [Airbnb Explore](https://mobbin.com/screens/a2b6fd8b-c770-4bf0-b40c-64e075d6c9df), [Places](https://mobbin.com/screens/d2213fde-5b92-4423-8a9b-daec5d3ebdcd) | One editable goal field, with media-led starters underneath. |
 | [Apple Music](https://mobbin.com/screens/8c345080-d9bd-4ad5-a6c7-8e5b32445b20), [AllTrails Saved](https://mobbin.com/screens/3e8eac51-66a9-4c5d-b558-c6e011f702b7) | Labeled navigation capsule, selected symbols, and simple collection covers. |
 | [Mindtrip preferences](https://mobbin.com/screens/de028535-e901-415e-a399-39e27d14e3d9), [Mindtrip itinerary](https://mobbin.com/screens/ecb453c0-c80f-49c1-85d1-f21186467c43) | Goal-specific questions, then a day-by-day artifact with an explicit edit mode. |
 | [Kitchen Stories creator detail](https://mobbin.com/screens/e26fb589-547c-425d-ad32-b13c079bd16f), [Apple Maps place](https://mobbin.com/screens/2cfbf46e-678c-4bdc-9aff-42f64e3f5d70) | Source details below the preview and a comparison sheet that leaves the post in context. |
@@ -32,9 +32,13 @@ Public LinkedIn and X research for Gather the Feeds showed the event’s focus o
 | **Itinerary:** [Mindtrip day sections](https://mobbin.com/screens/eb2cce25-171b-4d40-8e7e-de08f487caaf), [Airbnb date rail](https://mobbin.com/screens/6e4ecccc-0936-4914-8df2-3e9ccd206e21), [Tripadvisor stops and Save pill](https://mobbin.com/screens/014716d5-a408-4982-a898-1c2a61568d99) | A day rail links to the corresponding sections. Numbered stops show supporting thumbnails; editable items retain their source links. |
 | **Mood board and outcome cover:** [Savee masonry](https://mobbin.com/screens/027dc507-d6bb-4b27-9350-fa32a0854c91), [Cosmos board title and counts](https://mobbin.com/screens/fab82c51-acb8-4db3-967d-a432a38f853d), [Partiful event poster](https://mobbin.com/screens/4b2fc9f4-d7d0-4a32-9ed9-3005baf57185), [Partiful floating actions](https://mobbin.com/screens/84c81769-7602-43e3-ada1-8b0d947f9424) | A themed cover uses genuine cited media, the intent type, and actual counts. Mood boards use varied photo ratios; a floating pill keeps editing, refining, refreshing, and export close to the board. |
 
-## Starter-prompt illustrations
+## Starter previews
 
-These are static prompt-card illustrations, never social discovery results, creator posts, or supporting evidence. The photos are from Unsplash and used under the [Unsplash License](https://unsplash.com/license), which permits copying, modifying, and using the photos, including commercially, without required attribution. The links below identify the source images.
+Revolut and Luma inspired the dark palette, luminous accents, and restrained movement. Starter previews crossfade between real Oriane frame or poster URLs selected from cached creator records. Credits update with each source. The previews are inspiration, not current listings or playable clips; opening a starter only fills the prompt. Motion stops offscreen, respects reduced-motion settings, and can be paused from Discover.
+
+## Archived starter-prompt illustrations
+
+These retired prompt-card illustrations are not used by Discover. The links below identify their sources under the [Unsplash License](https://unsplash.com/license).
 
 | Local asset | Unsplash source image |
 | --- | --- |

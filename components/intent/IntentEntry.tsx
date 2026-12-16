@@ -1,30 +1,28 @@
 "use client";
 
-import { ArrowRight, CaretRight, MagnifyingGlass } from "@phosphor-icons/react";
+import { ArrowRight, ArrowUpRight, CaretRight, MagnifyingGlass, Pause, Play } from "@phosphor-icons/react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { MotionPreview } from "@/components/discovery/MotionPreview";
 import { useOutthere } from "@/components/providers/OutthereProvider";
 import { projectHref } from "@/components/lib/projectView";
-
-const examples = [
-  { title: "Bali trip", image: "bali", prompt: "Plan a slow Bali escape with beautiful landscapes and locally owned places to stay." },
-  { title: "Japandi apartment", image: "interior", prompt: "Redesign my apartment in a warm Japandi style using practical ideas for a small space." },
-  { title: "Unforgettable date night", image: "date", prompt: "Find an unforgettable date night that goes beyond the usual dinner and drinks." },
-  { title: "Date night outfit", image: "style", prompt: "Help me put together an outfit for an unforgettable date night." },
-  { title: "Learn Italian cooking", image: "cooking", prompt: "Teach me Italian cooking, starting with easy weeknight recipes and working up to fresh pasta." },
-  { title: "Weekend plans", image: "weekend", prompt: "Help me find something fun and unexpected to do this weekend." },
-];
+import { useReducedMotion } from "@/components/lib/useReducedMotion";
+import { starters } from "./starterPreviews";
 
 export function IntentEntry({ value, onChange, onSubmit, busy, error }: {
   value: string; onChange: (value: string) => void; onSubmit: () => void; busy: boolean; error?: string;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const [paused, setPaused] = useState(false);
+  const reduced = useReducedMotion();
   const { projects } = useOutthere();
   const recent = projects.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   return (
     <main className="wrap page-section native-home">
+      <p className="home-kicker">OUTTHERE <span> / </span> DISCOVERY</p>
       <h1 className="page-heading">Discover</h1>
+      <p className="home-intro">Find your next good idea through real people.</p>
       <form className="goal-composer" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
         <div className="goal-field">
           <MagnifyingGlass size={22} aria-hidden="true" />
@@ -39,14 +37,27 @@ export function IntentEntry({ value, onChange, onSubmit, busy, error }: {
         <span><small className="muted">Continue planning</small><strong>{recent.title}</strong></span><CaretRight size={16} aria-hidden="true" />
       </Link>}
       <section className="native-examples" aria-labelledby="examples-heading">
-        <h2 id="examples-heading" className="section-heading">Try an idea</h2>
-        <div className="ideas-examples">
-          {examples.map((example) => <button key={example.image} type="button" className="idea-example" disabled={busy}
-            onClick={() => { onChange(example.prompt); input.current?.focus(); }}>
-            <span className="idea-example-photo"><Image src={`/intent-${example.image}.jpg`} alt="" fill sizes="(max-width: 600px) 45vw, 350px" /></span>
-            <strong>{example.title}</strong>
-          </button>)}
+        <div className="starter-heading row spread">
+          <h2 id="examples-heading" className="section-heading">Try an idea</h2>
+          {!reduced && <button className="icon-button preview-toggle" type="button" aria-label={paused ? "Resume previews" : "Pause previews"}
+            onClick={() => setPaused(!paused)}>{paused ? <Play size={18} /> : <Pause size={18} />}</button>}
         </div>
+        <div className="ideas-examples">
+          {starters.map(({ title, prompt, frames }) => {
+            const sizes = "(max-width: 600px) 50vw, 420px";
+            return <button key={title} type="button" className="idea-example" disabled={busy} aria-label={title}
+              onClick={() => { onChange(prompt); input.current?.focus(); }}>
+              <span className="idea-example-photo">
+                <MotionPreview frames={frames} sizes={sizes} enabled={!paused} loop fallback={
+                  <Image src={frames[0].url} alt="" fill unoptimized sizes={sizes} />
+                } />
+                <ArrowUpRight className="starter-arrow" size={19} aria-hidden="true" />
+              </span>
+              <strong>{title}</strong>
+            </button>;
+          })}
+        </div>
+        <p className="starter-note muted">Inspiration from cached posts, not current local listings.</p>
       </section>
     </main>
   );

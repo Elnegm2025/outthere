@@ -24,7 +24,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 .pill, .chip, .icon-button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.75rem; border-radius: 99rem; border: 1px solid var(--line); padding: .55rem 1rem; font-size: .84rem; font-weight: 700; }
 .pill, .chip, .icon-button { transition: background .18s, border-color .18s; }
 .pill:hover, .chip:hover, .icon-button:hover { background: var(--elevated); border-color: var(--muted); }
-.pill.primary, .chip[aria-pressed="true"] { background: var(--theme-accent); color: var(--on-accent); border-color: transparent; }
+.pill.primary, .chip[aria-pressed="true"] { background: var(--accent-gradient); color: var(--on-accent); border-color: transparent; }
 .pill.primary:hover { background: color-mix(in srgb, var(--theme-accent), var(--paper) 10%); }
 .icon-button { width: 2.75rem; padding: 0; flex-shrink: 0; }
 .tag { font-size: .8125rem; line-height: 1.38; padding: .15rem .46rem; border: 1px solid var(--line); border-radius: 99rem; }

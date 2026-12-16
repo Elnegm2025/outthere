@@ -4,9 +4,10 @@ import { BookmarkSimple, CaretLeft, CaretRight, DotsThree, Heart, Pause, Play, S
 import { useRef, useState } from "react";
 import type { Cluster, ContentAnalysis, DiscoveryPlan, DiscoveryStage, ReactionType, SocialContent } from "@/lib/contracts";
 import { Overlay } from "@/components/onboarding/Overlay";
-import { ContentAttribution } from "./ContentAttribution";
+import { ContentAttribution, webUrl } from "./ContentAttribution";
 import { ContentPreview } from "./ContentPreview";
 import { DiscoveryProgress } from "./DiscoveryProgress";
+import { MotionPreview } from "./MotionPreview";
 import { ReelEmbed, reelEmbedUrl } from "./ReelEmbed";
 
 function grouped(content: SocialContent[], clusters: Cluster[]) {
@@ -86,7 +87,12 @@ export function IdeasViewer({ content, analysis, clusters, savedIds, error, feed
           <button type="button" className="idea-media source-thumbnail" aria-label="View post" ref={(element) => {
             if (element) triggers.current.set(post.id, element); else triggers.current.delete(post.id);
           }} onClick={() => open(post)}>
-            <ContentPreview content={post} eager={content.indexOf(post) < 3} sizes="(min-width: 1024px) 620px, 95vw" />
+            <MotionPreview enabled={enabled && !paused && !current && !sheet} sizes="(min-width: 1024px) 620px, 95vw"
+              frames={[...new Set([post.thumbnailUrl, ...post.frames.map(({ url }) => url)].flatMap((url) => {
+                const safe = webUrl(url);
+                return safe ? [safe] : [];
+              }))].slice(0, 3).map((url) => ({ url }))}
+              fallback={<ContentPreview content={post} eager={content.indexOf(post) < 3} sizes="(min-width: 1024px) 620px, 95vw" />} />
             <span className="preview-cta"><Play size={18} /> View post</span>
           </button>
           <ContentAttribution content={post} />

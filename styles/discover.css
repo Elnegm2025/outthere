@@ -32,7 +32,7 @@
 .result-tabs { gap: .35rem; }
 .result-tabs [role="group"] { gap: .2rem; padding: .22rem; border: 1px solid var(--line); border-radius: 99rem; background: var(--ink); }
 .result-tabs [aria-pressed] { min-height: 44px; padding-inline: 12px; border-radius: 24px; font-size: .9375rem; }
-.result-tabs [aria-pressed="true"] { background: var(--theme-accent); color: var(--on-accent); font-weight: 600; }
+.result-tabs [aria-pressed="true"] { background: var(--accent-gradient); color: var(--on-accent); font-weight: 600; }
 .media-missing { position: absolute; inset: 0; display: grid; gap: .5rem; place-content: center; justify-items: center; text-align: center; font-size: .75rem; color: var(--muted); background: linear-gradient(150deg, var(--elevated), var(--ink)); }
 .content-attribution { gap: .4rem; overflow-wrap: anywhere; }
 .content-attribution a { width: fit-content; color: var(--theme-secondary); }
