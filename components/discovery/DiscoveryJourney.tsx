@@ -61,6 +61,10 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     const content = freshIds === null ? project.discovery.content : project.discovery.content.filter(({ id }) => freshIds.includes(id));
     return orderContent(content, ranking);
   }, [apiRanking, freshIds, project]);
+  const immersive = stage === "results" && tab === "discovery" && !!rankedFeed.length && !error;
+  const newDiscovery = resumeId
+    ? <Link href="/" className="pill"><ArrowLeft size={17} /> New discovery</Link>
+    : <button type="button" className="pill" onClick={reset}><ArrowLeft size={17} /> New discovery</button>;
 
   useEffect(() => {
     setActiveProjectId(projectId);
@@ -284,7 +288,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     <MotionConfig reducedMotion="user">
       <div className="journey-root" data-theme={themeFor(draftIntent?.domain ?? project?.intent.domain ?? "")}>
       {stage === "entry" ? <IntentEntry value={raw} onChange={setRaw} onSubmit={() => void interpret()} busy={busy} error={error} />
-        : <motion.main className="wrap journey-main stack" data-stage={stage}
+        : <motion.main className="wrap journey-main stack" data-stage={stage} data-immersive={immersive}
           initial={reduceMotion ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
           transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 28 }}>
           {!hydrated && <p className="row muted" role="status"><CircleNotch className="spinner" size={20} /> Loading your project…</p>}
@@ -294,13 +298,11 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
             <Link href="/projects" className="pill">Back to my projects</Link>
           </section>}
           {project && <>
-            <div className="row spread project-context">
+            <div className="row spread project-context" hidden={immersive}>
               <span className="eyebrow accent-text">{labelsFor(project.intent.domain).label} / Your project</span>
-              {!busy && stage !== "finding" && (resumeId
-                ? <Link href="/" className="pill"><ArrowLeft size={17} /> New discovery</Link>
-                : <button type="button" className="pill" onClick={reset}><ArrowLeft size={17} /> New discovery</button>)}
+              {!busy && stage !== "finding" && newDiscovery}
             </div>
-            <div className="project-title-row">
+            <div className="project-title-row" data-reel-title={immersive}>
               <h1 id="project-title" className="project-heading" data-expanded={expandedTitle}>{project.title}</h1>
               <button className="icon-button project-title-toggle" type="button" aria-controls="project-title" aria-expanded={expandedTitle}
                 aria-label={expandedTitle ? "Collapse project title" : "Expand project title"} onClick={() => setExpandedTitle(!expandedTitle)}>
@@ -317,19 +319,19 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
               <DiscoveryProgress plan={plan} pending />
             </>}
             {stage === "results" && <>
-              <div className="result-tabs row spread">
+              <div className="result-tabs row spread" hidden={immersive}>
                 <div className="row" role="group" aria-label="Project views">
                   <button type="button" aria-pressed={tab === "discovery"} onClick={() => setTab("discovery")}>Discovery</button>
                   <button type="button" aria-pressed={tab === "outcome"} onClick={() => setTab("outcome")}>Outcome</button>
                 </div>
                 <button type="button" className="pill" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={17} /> {busy ? "Loading preferences…" : "Edit preferences"}</button>
               </div>
-              <div hidden={tab !== "discovery"}>
-                {liveAvailability && <p className="panel discovery-notice" role="status">{liveAvailability.message}</p>}
+              <div className="reel-slot" hidden={tab !== "discovery"}>
                 <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
                   feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences, true)} edit={() => editPreferences(project)}
-                  plan={plan} stages={discoveryStages} enabled={tab === "discovery"} />
+                  plan={plan} stages={discoveryStages} enabled={tab === "discovery"} notice={liveAvailability?.message}
+                  paused={!!reality} projectActions={newDiscovery} openOutcome={() => setTab("outcome")} />
               </div>
               {tab === "outcome" && <>
                 {error && <p className="panel" role="alert">{error}</p>}

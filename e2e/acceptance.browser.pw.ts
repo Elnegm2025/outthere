@@ -8,6 +8,8 @@ const test = base.extend<{ consoleErrors: string[] }>({
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
+    await page.route(/^https:\/\/www\.(tiktok\.com\/player|youtube-nocookie\.com\/embed|youtube\.com\/iframe_api)/,
+      (route) => route.fulfill({ body: "" }));
     await use(errors);
     expect(errors, "browser console and uncaught errors").toEqual([]);
   }, { auto: true }],
@@ -88,7 +90,8 @@ test.describe("§18 cache-backed acceptance journeys", () => {
     await startDiscovery(page);
     await page.reload();
 
-    await page.getByRole("button", { name: "Edit preferences", exact: true }).click();
+    await page.getByRole("button", { name: "More post actions" }).click();
+    await page.getByRole("dialog", { name: "Post & project" }).getByRole("button", { name: "Edit preferences", exact: true }).click();
     await expect(tripLength).toHaveValue("");
     await tripLength.fill("7");
     const discovery = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/discover");
@@ -123,16 +126,20 @@ test.describe("§18 cache-backed acceptance journeys", () => {
     await expect(page.getByLabel(/Trip length/)).toHaveValue("5");
     const { feed, original } = await startDiscovery(page);
     const firstSource = await original.getAttribute("href");
-    const progress = feed.locator(".executed-plan");
-    const summary = progress.locator("summary");
-    await summary.click();
-    await feed.getByRole("button", { name: "Next", exact: true }).click();
+    const plan = feed.getByRole("button", { name: "How discovery worked" });
+    const sheet = page.getByRole("dialog", { name: "How discovery worked" });
+    await plan.click();
+    await expect(sheet.getByRole("list", { name: "Discovery stages" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    const reel = feed.getByLabel("Posts; use arrow keys to change post");
+    await reel.press("ArrowDown");
     await expect(original).not.toHaveAttribute("href", firstSource!);
-    await expect(progress).toHaveJSProperty("open", true);
-    await summary.click();
-    await feed.getByRole("button", { name: "Previous", exact: true }).click();
+    await plan.click();
+    await expect(sheet.getByRole("list", { name: "Discovery stages" })).toBeVisible();
+    await sheet.press("Escape");
+    await reel.press("ArrowUp");
     await expect(original).toHaveAttribute("href", firstSource!);
-    await expect(progress).toHaveJSProperty("open", false);
+    await expect(sheet).toBeHidden();
     await feed.getByRole("button", { name: "Not my vibe", exact: true }).click();
     await expect(original).not.toHaveAttribute("href", firstSource!);
     const revisedSource = await original.getAttribute("href");
