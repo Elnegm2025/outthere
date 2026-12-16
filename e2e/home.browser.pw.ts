@@ -14,9 +14,12 @@ test("the OUTTHERE home page renders", async ({ page }) => {
     bottom: stage.getBoundingClientRect().bottom, viewport: innerHeight, scrollHeight: document.scrollingElement?.scrollHeight,
   }))).toEqual({ bottom: page.viewportSize()?.height, viewport: page.viewportSize()?.height, scrollHeight: page.viewportSize()?.height });
   const lastExample = page.getByRole("button", { name: "Your weekend plans" });
+  await expect(page.getByRole("button", { name: "Unforgettable night", exact: true })).toBeVisible();
+  const grid = page.locator(".ideas-examples");
   await lastExample.scrollIntoViewIfNeeded();
   const nav = page.locator(".nav-bar");
   const exampleRect = (await lastExample.boundingBox())!;
+  expect(exampleRect.width).toBeCloseTo((await grid.boundingBox())!.width, 0);
   expect(exampleRect.y + exampleRect.height).toBeLessThan((await nav.boundingBox())!.y);
 
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -30,6 +33,7 @@ test("the OUTTHERE home page renders", async ({ page }) => {
     await layout.getByRole("button", { name: "Full layout" }).click();
     await expect(page.locator(".device-status")).toBeHidden();
     await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    expect((await lastExample.boundingBox())!.width).toBeCloseTo((await grid.boundingBox())!.width, 0);
     await expect(goal).toHaveValue(/date night/);
     await page.reload();
     await expect(layout.getByRole("button", { name: "Full layout" })).toHaveAttribute("aria-pressed", "true");

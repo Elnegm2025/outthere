@@ -39,6 +39,8 @@ html, body { height: 100%; overflow: hidden; }
 .idea-example:nth-child(5) { animation-delay: .20s; }
 .idea-example > strong { padding: 9px 10px; }
 .idea-example-photo { position: relative; display: block; aspect-ratio: 3/2; border-radius: 18px 18px 0 0; overflow: hidden; background: var(--elevated); }
+.ideas-examples > :last-child { grid-column: 1 / -1; }
+.ideas-examples > :last-child .idea-example-photo { aspect-ratio: 3.25/1; }
 .starter-arrow { position: absolute; display: block; top: 8px; right: 8px; box-sizing: content-box; padding: 5px; border-radius: 50%; background: #130b20d9; color: #fff; }
 .motion-preview, .motion-frame { position: absolute; inset: 0; overflow: hidden; }
 .motion-preview img { object-fit: cover; }
@@ -152,7 +154,8 @@ html, body { height: 100%; overflow: hidden; }
   [data-layout="full"] .nav-links { display: grid; }
   [data-layout="full"] .nav-link { flex-direction: row; justify-content: flex-start; gap: 12px; padding-inline: 12px; font-size: 1rem; border-radius: 12px; }
   [data-layout="full"] .nav-link[aria-current="page"] { background: var(--surface); }
-  [data-layout="full"] .ideas-examples { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-layout="full"] .idea-example-photo { aspect-ratio: auto; height: clamp(104px, 13dvh, 180px); }
+  [data-layout="full"] .ideas-examples > :last-child .idea-example-photo { aspect-ratio: auto; }
   [data-layout="full"] .project-workspace { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; align-items: start; }
   [data-layout="full"] .project-workspace .ideas-pane, [data-layout="full"] .project-workspace .artifact-pane { display: grid; }
   [data-layout="full"] .artifact-pane { position: sticky; top: 65px; max-height: calc(100dvh - 85px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 20px; grid-template-columns: minmax(0, 1fr); }

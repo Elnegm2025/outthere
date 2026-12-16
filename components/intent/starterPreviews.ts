@@ -22,7 +22,7 @@ export const starters = [
     ],
   },
   {
-    title: "Unforgivable night",
+    title: "Unforgettable night",
     prompt: "Plan an unforgettable night out with live music or an immersive experience.",
     frames: keyframes("rnbsundaysbali", "tiktok", "7701623616353471762", [
       "3_6.63.8dc95239040b88979b4d453ff8d610c6.2866276_2896909",
