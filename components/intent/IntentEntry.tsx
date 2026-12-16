@@ -1,9 +1,10 @@
 "use client";
 
 import { ArrowDown, ArrowRight, ArrowUpRight, Pause, Play, Sparkle } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "@/components/lib/useReducedMotion";
 
 const examples = [
   { title: "Bali escape", category: "Travel", image: "bali", prompt: "Plan a slow Bali escape with beautiful landscapes and locally owned places to stay." },
@@ -33,7 +34,8 @@ export function IntentEntry({ value, onChange, onSubmit, busy, error }: {
       <div className="wrap">
         <section className="intent-hero" aria-labelledby="intent-heading">
           <span className="eyebrow hero-kicker"><Sparkle weight="fill" /> The social discovery studio</span>
-          <h1 id="intent-heading">Whatever you&apos;re looking for, <em>discover it through real people.</em></h1>
+          <h1 id="intent-heading">What are you<br /> <em>curious about?</em></h1>
+          <p className="intent-subtitle">Find ideas through real people. Make them your own.</p>
           <form className="intent-form" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
             <label htmlFor="raw-intent" className="sr-only">What would you like to discover?</label>
             <div className="composer-input">
@@ -64,8 +66,8 @@ export function IntentEntry({ value, onChange, onSubmit, busy, error }: {
         </section>
         <section className="intent-examples" aria-labelledby="examples-heading">
           <div className="row spread">
-            <h2 id="examples-heading" className="section-heading"><ArrowDown size={16} /> Intentions people are exploring</h2>
-            <span className="eyebrow">Starter prompts · not a menu</span>
+            <h2 id="examples-heading" className="section-heading"><ArrowDown size={16} /> Find a starting point</h2>
+            <span className="eyebrow">Try a prompt</span>
           </div>
           <div className="example-fan">
             {examples.map((example, index) => (

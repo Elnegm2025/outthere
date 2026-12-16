@@ -3,6 +3,7 @@
 import { BookmarkSimple, Compass, Folders, Sparkle, UserCircle } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 
 const links = [
   { href: "/", label: "Discover", icon: Compass },
@@ -13,6 +14,9 @@ const links = [
 
 export function BottomNav() {
   const pathname = usePathname();
+  useEffect(() => {
+    document.getElementById("screen-scroll")?.scrollTo({ top: 0, behavior: "instant" });
+  }, [pathname]);
   return (
     <header className="nav-bar">
       <Link href="/" className="brand"><Sparkle size={22} weight="fill" /> OUTTHERE</Link>

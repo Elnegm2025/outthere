@@ -86,6 +86,7 @@ test.describe("§18 cache-backed acceptance journeys", () => {
     await expect(tripLength).toHaveValue("5");
     await tripLength.fill("");
     await startDiscovery(page);
+    await page.reload();
 
     await page.getByRole("button", { name: "Edit preferences", exact: true }).click();
     await expect(tripLength).toHaveValue("");

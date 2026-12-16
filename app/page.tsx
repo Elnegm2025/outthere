@@ -12,7 +12,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
     <Suspense fallback={<main className="intent-landing">
       <div className="wrap intent-hero">
         <p className="eyebrow hero-kicker">The social discovery studio</p>
-        <h1>What are you in the <em>mood for?</em></h1>
+        <h1>What are you <em>curious about?</em></h1>
         <p role="status" className="muted">Loading discovery…</p>
       </div>
     </main>}>

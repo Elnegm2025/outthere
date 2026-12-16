@@ -1,10 +1,43 @@
 import { expect, test } from "@playwright/test";
 
 test("the OUTTHERE home page renders", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
   const response = await page.goto("/");
   expect(response?.ok()).toBe(true);
   await expect(page).toHaveTitle(/\bOUTTHERE\b/i);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  const framed = (page.viewportSize()?.width ?? 0) >= 900;
+  await expect(page.locator(".device-island")).toHaveCSS("position", framed ? "absolute" : "static");
+  await expect(page.locator(".device-status")).toHaveCSS("display", framed ? "flex" : "none");
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByRole("button", { name: "Pause example prompts" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a mounted original player survives moving away and returning to its reel", async ({ page }) => {
+  await page.route(/^https:\/\/(www\.)?(youtube-nocookie\.com|tiktok\.com)\/(embed|player)\//,
+    (route) => route.fulfill({ contentType: "text/html", body: "<title>Test embed document</title>" }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await page.getByRole("textbox", { name: /What would you like to/ }).fill("I want five days in Bali for local food and nightlife");
+  await page.getByRole("button", { name: "Explore" }).click();
+  await page.getByRole("button", { name: "Start Discovery" }).click();
+  const feed = page.getByRole("region", { name: "Discovery results" });
+  const reel = feed.getByLabel("Posts; use arrow keys to change post");
+  await feed.getByRole("button", { name: "Play original embed" }).click();
+  const iframe = reel.locator('iframe:not([hidden])');
+  await expect(iframe).toHaveAttribute("src", /^https:\/\//);
+  await iframe.evaluate((node) => { node.dataset.openedByTest = "yes"; });
+  await reel.press("ArrowDown");
+  await expect(reel.locator("iframe")).toBeHidden();
+  await reel.press("ArrowUp");
+  await expect(iframe).toHaveAttribute("data-opened-by-test", "yes");
+  await page.getByRole("button", { name: "Outcome", exact: true }).click();
+  await expect(feed).toBeHidden();
+  await page.getByRole("button", { name: "Discovery", exact: true }).click();
+  await expect(iframe).toHaveAttribute("data-opened-by-test", "yes");
 });
 
 test("discovery displays the live credit limit and actual operation statuses", async ({ page }) => {

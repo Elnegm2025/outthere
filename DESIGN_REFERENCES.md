@@ -1,6 +1,18 @@
 # OUTTHERE / Design references
 
-Partiful is the primary reference. OUTTHERE uses its own branding, typography, colors, original grain texture, and genuine social evidence. No Partiful branding or artwork was copied.
+OUTTHERE uses its own branding, typography, colors, original grain texture, and genuine social evidence. The desktop stage presents the same app as mobile in a device frame; it is not an iOS runtime.
+
+## Device presentation and discovery reel
+
+| Mobbin references | Takeaway for OUTTHERE |
+| --- | --- |
+| [TikTok](https://mobbin.com/screens/e2a3befd-bfe9-4d80-b08d-2acb65eb5ebe), [Instagram Reels](https://mobbin.com/screens/7adc1b7c-4a2d-4c9d-8963-581a9bc7dd6f), [YouTube Shorts](https://mobbin.com/screens/7e98a770-9c2d-4086-9c15-7bee8bb6a331) | Vertically snapping genuine previews, visible attribution and reactions, keyboard/pager alternatives to swipe, original embeds only after an explicit action. |
+| [Perplexity](https://mobbin.com/screens/dac6a441-e467-4e00-854a-29707a6cda4d), [Gemini](https://mobbin.com/screens/6c974c9d-8d39-466d-a007-61569deb8f85), [Places](https://mobbin.com/screens/67f10167-01ea-47fd-94b6-83709de96f9e), [Reddit Answers](https://mobbin.com/screens/a6daf47e-3aae-4635-aa4c-c19b460bf4e2) | Start with a focused free-text composer and keep illustrative suggestions secondary. Adaptive questions use a sheet-style surface without changing the intent or preferences. |
+| [Airbnb wishlists](https://mobbin.com/screens/47795b4e-7aae-42ca-874f-9ae564feb94c), [Instagram saved](https://mobbin.com/screens/7edc7b2f-e493-43ad-9c54-62b8bb0d3599) | Keep the board and saved views image-led, with editable items and traceable source links. |
+
+Public LinkedIn and X research for Gather the Feeds showed the event’s focus on real feeds and working apps. Public LinkedIn submission descriptions included a social brand-comparison dashboard and SIGHTLINE’s focus on video usage signals beyond captions. These descriptions establish the project pitches, not their internals or playback performance.
+
+## Foundational references
 
 | Mobbin reference | Takeaway for OUTTHERE |
 | --- | --- |

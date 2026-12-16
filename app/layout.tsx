@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Instrument_Serif, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
-import { BottomNav } from "@/components/nav/BottomNav";
+import { DeviceStage } from "@/components/nav/DeviceStage";
 import { OutthereProvider } from "@/components/providers/OutthereProvider";
 import "./globals.css";
 
@@ -18,8 +18,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
       <body>
         <OutthereProvider>
-          <BottomNav />
-          {children}
+          <DeviceStage>{children}</DeviceStage>
         </OutthereProvider>
       </body>
     </html>
