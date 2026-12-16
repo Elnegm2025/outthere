@@ -8,18 +8,31 @@ test("the OUTTHERE home page renders", async ({ page }) => {
   expect(response?.ok()).toBe(true);
   await expect(page).toHaveTitle(/\bOUTTHERE\b/i);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
-  const framed = (page.viewportSize()?.width ?? 0) >= 900;
-  await expect(page.locator(".device-island")).toHaveCSS("position", framed ? "absolute" : "static");
+  const framed = (page.viewportSize()?.width ?? 0) >= 1024;
   await expect(page.locator(".device-status")).toHaveCSS("display", framed ? "flex" : "none");
   expect(await page.locator(".studio-stage").evaluate((stage) => ({
     bottom: stage.getBoundingClientRect().bottom, viewport: innerHeight, scrollHeight: document.scrollingElement?.scrollHeight,
   }))).toEqual({ bottom: page.viewportSize()?.height, viewport: page.viewportSize()?.height, scrollHeight: page.viewportSize()?.height });
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await expect(page.getByRole("button", { name: "Pause example prompts" })).toHaveCount(0);
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Bali trip" }).click();
+  const goal = page.getByRole("textbox", { name: "What do you want to plan?" });
+  await expect(goal).toHaveValue(/Bali/);
+  await expect(goal).toBeFocused();
+  const layout = page.getByRole("group", { name: "Desktop layout" });
+  if (framed) {
+    await expect(layout.getByRole("button", { name: "iPhone" })).toHaveAttribute("aria-pressed", "true");
+    await layout.getByRole("button", { name: "Full layout" }).click();
+    await expect(page.locator(".device-status")).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+    await expect(goal).toHaveValue(/Bali/);
+    await page.reload();
+    await expect(layout.getByRole("button", { name: "Full layout" })).toHaveAttribute("aria-pressed", "true");
+  } else await expect(layout).toBeHidden();
   expect(errors).toEqual([]);
 });
 
-test("full-bleed reel keeps its muted player mounted and reveals it only during confirmed playback", async ({ page }) => {
+test("post detail preloads neighbors and retains its explicitly played muted player", async ({ page }) => {
   await page.route(/^https:\/\/(www\.)?(youtube-nocookie\.com|tiktok\.com)\/(embed|player)\//,
     (route) => route.fulfill({ contentType: "text/html", body: `<script>
       const send = (type, value) => parent.postMessage({"x-tiktok-player":true,type,value}, "*");
@@ -31,37 +44,31 @@ test("full-bleed reel keeps its muted player mounted and reveals it only during 
     </script>` }));
   await page.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ body: "" }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await page.getByRole("textbox", { name: /What would you like to/ }).fill("I want five days in Bali for local food and nightlife");
-  await page.getByRole("button", { name: "Explore" }).click();
-  await page.getByRole("button", { name: "Start Discovery" }).click();
+  await page.getByRole("textbox", { name: /What do you want to plan/ }).fill("I want five days in Bali for local food and nightlife");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Project preferences" })).toBeVisible();
+  const questions = page.getByRole("button", { name: "Review all questions" });
+  if (await questions.isVisible()) await questions.click();
+  await page.getByRole("button", { name: "Find ideas" }).click();
   const feed = page.getByRole("region", { name: "Discovery results" });
-  const reel = feed.getByLabel("Posts; use arrow keys to change post");
-  const active = reel.locator('[data-reel-active="true"]');
-  const iframe = active.locator("iframe");
+  await feed.getByRole("button", { name: "View post" }).first().click();
+  const detail = feed.locator(".post-detail");
+  const iframe = detail.locator(".detail-player:visible iframe");
   await expect(iframe).toHaveAttribute("src", /force_muted=1/);
+  await expect(iframe).toHaveAttribute("data-playing", "false");
+  await detail.getByRole("button", { name: "Play muted" }).click();
   await expect(iframe).toHaveAttribute("data-playing", "true");
-  const position = feed.getByRole("status", { name: "Post position" });
-  await expect(position).toHaveText(/^1\//);
-  await expect(reel.locator("iframe").nth(1)).toBeAttached();
-  const bounds = await reel.evaluate((element) => {
-    const media = element.getBoundingClientRect();
-    const screen = element.closest(".phone-screen")!.getBoundingClientRect();
-    const tab = element.closest(".phone-screen")!.querySelector(".nav-bar")!.getBoundingClientRect();
-    const bottom = element.closest(".phone-screen")!.querySelector(".device-home")!.getBoundingClientRect();
-    return { left: media.left === screen.left, right: media.right === screen.right,
-      behindTab: tab.top < media.bottom, pinned: Math.abs((bottom.height ? bottom.top : screen.bottom) - tab.bottom) < 1 };
-  });
-  expect(bounds).toEqual({ left: true, right: true, behindTab: true, pinned: true });
+  await expect(detail.getByRole("heading")).toHaveText(/^Post 1 of /);
+  await expect(detail.locator("iframe").nth(1)).toBeAttached();
   await iframe.evaluate((node) => { node.dataset.openedByTest = "yes"; });
-  await reel.press("ArrowDown");
-  await expect(position).toHaveText(/^2\//);
-  await expect(reel.locator("iframe[data-opened-by-test]")).toHaveAttribute("data-playing", "false");
-  await reel.press("ArrowUp");
+  await detail.getByRole("button", { name: "Next" }).click();
+  await expect(detail.getByRole("heading")).toHaveText(/^Post 2 of /);
+  await expect(detail.locator("iframe[data-opened-by-test]")).toHaveAttribute("data-playing", "false");
+  await detail.getByRole("button", { name: "Previous" }).click();
   await expect(iframe).toHaveAttribute("data-opened-by-test", "yes");
-  await page.getByRole("button", { name: "Outcome", exact: true }).click();
+  await page.getByRole("button", { name: "Itinerary", exact: true }).click();
   await expect(feed).toBeHidden();
-  await page.getByRole("button", { name: "Discovery", exact: true }).click();
+  await page.getByRole("group", { name: "Project views" }).getByRole("button", { name: "Ideas" }).click();
   await expect(iframe).toHaveAttribute("data-opened-by-test", "yes");
 });
 
@@ -80,10 +87,12 @@ test("discovery displays the live credit limit and actual operation statuses", a
     },
   } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await page.getByRole("textbox", { name: /What would you like to/ }).fill("I want a Japandi bedroom makeover");
-  await page.getByRole("button", { name: "Explore" }).click();
-  await page.getByRole("button", { name: "Start Discovery" }).click();
+  await page.getByRole("textbox", { name: /What do you want to plan/ }).fill("I want a Japandi bedroom makeover");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Project preferences" })).toBeVisible();
+  const questions = page.getByRole("button", { name: "Review all questions" });
+  if (await questions.isVisible()) await questions.click();
+  await page.getByRole("button", { name: "Find ideas" }).click();
 
   await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
   await page.getByText("See the discovery plan", { exact: true }).click();
@@ -96,21 +105,22 @@ test("discovery displays the live credit limit and actual operation statuses", a
 
 test("starting discovery saves a reloadable project URL", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Skip for now" }).click();
-  await page.getByRole("textbox", { name: /What would you like to/ }).fill("I want a Japandi bedroom makeover");
-  await page.getByRole("button", { name: "Explore" }).click();
-  await page.getByRole("button", { name: "Start Discovery" }).click();
+  await page.getByRole("textbox", { name: /What do you want to plan/ }).fill("I want a Japandi bedroom makeover");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Project preferences" })).toBeVisible();
+  const questions = page.getByRole("button", { name: "Review all questions" });
+  if (await questions.isVisible()) await questions.click();
+  await page.getByRole("button", { name: "Find ideas" }).click();
   await expect(page).toHaveURL(/\/\?project=[^&]+$/);
 
   const feed = page.getByRole("region", { name: "Discovery results" });
-  await expect(feed.getByText("Cached", { exact: true })).toBeVisible();
-  await expect(feed.getByRole("link", { name: "Open original" })).toHaveAttribute("href", /^https:\/\//);
+  await expect(feed.getByText("Cached", { exact: true }).first()).toBeVisible();
+  await expect(feed.getByRole("link", { name: "Open original" }).first()).toHaveAttribute("href", /^https:\/\//);
 
   await page.reload();
-  await expect(feed.getByText("Cached", { exact: true })).toBeVisible();
-  await expect(feed.getByRole("link", { name: "Open original" })).toHaveAttribute("href", /^https:\/\//);
-  await feed.getByRole("button", { name: "More post actions" }).click();
-  await page.getByRole("dialog", { name: "Post & project" }).getByRole("link", { name: "New discovery" }).click();
+  await expect(feed.getByText("Cached", { exact: true }).first()).toBeVisible();
+  await expect(feed.getByRole("link", { name: "Open original" }).first()).toHaveAttribute("href", /^https:\/\//);
+  await page.getByRole("main").getByRole("link", { name: "Discover", exact: true }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("textbox", { name: /What would you like to/ })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /What do you want to plan/ })).toBeVisible();
 });

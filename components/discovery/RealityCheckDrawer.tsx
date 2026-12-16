@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleNotch, ShieldCheck, X } from "@phosphor-icons/react";
+import { CircleNotch, X } from "@phosphor-icons/react";
 import type { Evidence, RealityCheckResult } from "@/lib/contracts";
 import { Overlay } from "@/components/onboarding/Overlay";
 import { webUrl } from "./ContentAttribution";
@@ -23,10 +23,9 @@ export function RealityCheckDrawer({ state, close, retry }: { state: RealityStat
     <Overlay headingId="reality-heading" close={close} drawer>
       <div className="stack">
         <div className="row spread">
-          <span className="eyebrow row"><ShieldCheck size={19} className="accent-text" /> Verify the picture</span>
+          <h2 id="reality-heading" className="section-heading">Reality Check</h2>
           <button type="button" className="icon-button" onClick={close} aria-label="Close Reality Check"><X size={19} /></button>
         </div>
-        <h2 id="reality-heading" className="section-heading">Reality Check</h2>
         {state.status === "loading" && <p role="status" className="row muted"><CircleNotch className="spinner" size={20} /> Looking for supporting perspectives…</p>}
         {state.status === "error" && <>
           <p role="alert">{state.message}</p>
@@ -50,7 +49,8 @@ export function RealityCheckDrawer({ state, close, retry }: { state: RealityStat
                         {(evidence.kind === "creator_statement" || evidence.kind === "observed") && <span className="eyebrow">{evidence.source}{evidence.timestampSeconds != null && ` · ${evidence.timestampSeconds}s`}</span>}
                       </div>
                       <p className="muted">{evidence.text}</p>
-                      {(source || original) && <a href={source ?? original ?? undefined} target="_blank" rel="noreferrer" className="accent-text">View evidence source ↗</a>}
+                      {(source || original) && <a href={source ?? original ?? undefined} target="_blank" rel="noreferrer" className="accent-text">View evidence source</a>}
+                      {record && <ContentCard content={record} />}
                     </li>
                   );
                 })}

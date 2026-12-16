@@ -1,18 +1,17 @@
 "use client";
 
-import { ArrowRight, Check, CookingPot, HouseLine, Mountains, Sparkle, TShirt, Ticket, X } from "@phosphor-icons/react";
+import { ArrowRight, BookOpen, Check, CookingPot, HouseLine, Mountains, TShirt, Ticket, X } from "@phosphor-icons/react";
 import { useState } from "react";
-import type { CSSProperties } from "react";
 import type { Profile } from "@/components/providers/OutthereProvider";
 import { Overlay } from "./Overlay";
 
 const interests = [
-  { label: "Travel", icon: Mountains, color: "#e86a33" },
-  { label: "Interiors", icon: HouseLine, color: "#c8a27a" },
-  { label: "Food & cooking", icon: CookingPot, color: "#e59a2e" },
-  { label: "Style", icon: TShirt, color: "#df4e6b" },
-  { label: "Things to do", icon: Ticket, color: "#d8a85b" },
-  { label: "Ideas & skills", icon: Sparkle, color: "#77abdd" },
+  { label: "Travel", icon: Mountains },
+  { label: "Interiors", icon: HouseLine },
+  { label: "Food & cooking", icon: CookingPot },
+  { label: "Style", icon: TShirt },
+  { label: "Things to do", icon: Ticket },
+  { label: "Ideas & skills", icon: BookOpen },
 ];
 const styles = { visual_first: "Visual first", balanced: "Balanced", deep_research: "Deep research", fast_picks: "Fast picks" };
 const languages = { en: "English", es: "Spanish", fr: "French", it: "Italian", ar: "Arabic", any: "Any language" };
@@ -21,12 +20,12 @@ const budgets = { budget: "Keep it lean", moderate: "Comfortable", elevated: "Wo
 export function InterestTiles({ value, change }: { value: string[]; change: (value: string[]) => void }) {
   return (
     <div className="onboarding-grid">
-      {interests.map(({ label, icon: Icon, color }) => {
+      {interests.map(({ label, icon: Icon }) => {
         const selected = value.includes(label);
         return (
-          <button key={label} type="button" className="taste-tile" style={{ "--tile": color } as CSSProperties} aria-pressed={selected}
+          <button key={label} type="button" className="taste-tile" aria-pressed={selected}
             onClick={() => change(selected ? value.filter((item) => item !== label) : [...value, label])}>
-            <span className="row spread"><Icon size={23} weight="duotone" />{selected && <Check size={17} />}</span>
+            <span className="row spread"><Icon size={24} weight={selected ? "fill" : "regular"} />{selected && <Check size={17} />}</span>
             <span>{label}</span>
           </button>
         );

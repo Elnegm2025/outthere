@@ -1,17 +1,39 @@
-import Link from "next/link";
+"use client";
+
+import { useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { BottomNav } from "./BottomNav";
 
+const key = "outthere:desktop-layout";
+const eventName = "outthere:layout-change";
+let fallbackLayout = "phone";
+
+function getLayout() {
+  try { return localStorage.getItem(key) ?? fallbackLayout; } catch { return fallbackLayout; }
+}
+
+function subscribe(listener: () => void) {
+  window.addEventListener("storage", listener);
+  window.addEventListener(eventName, listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener(eventName, listener);
+  };
+}
+
 export function DeviceStage({ children }: { children: ReactNode }) {
+  const layout = useSyncExternalStore(subscribe, getLayout, () => "phone");
+  function select(value: string) {
+    fallbackLayout = value;
+    try { localStorage.setItem(key, value); } catch {}
+    window.dispatchEvent(new Event(eventName));
+  }
   return (
-    <div className="studio-stage">
-      <aside className="stage-editorial" aria-label="About OUTTHERE">
-        <Link className="stage-brand" href="/">OUTTHERE<span aria-hidden="true">✦</span></Link>
-        <p className="stage-kicker">The social discovery studio</p>
-        <p className="stage-headline">Follow your<br /><em>curiosity.</em></p>
-        <p className="stage-description">Whatever you’re looking for, find it through real people.</p>
-        <div className="stage-index">01 <span /> DISCOVER WITH INTENT</div>
-      </aside>
+    <div className="studio-stage" data-layout={layout}>
+      <div className="layout-picker" role="group" aria-label="Desktop layout">
+        <button type="button" aria-pressed={layout === "phone"} onClick={() => select("phone")}>iPhone</button>
+        <button type="button" aria-pressed={layout === "full"} onClick={() => select("full")}>Full layout</button>
+      </div>
       <div className="phone-frame">
         <div className="phone-screen">
           <div className="device-status" aria-hidden="true">
@@ -28,7 +50,6 @@ export function DeviceStage({ children }: { children: ReactNode }) {
           <div className="device-home" aria-hidden="true" />
         </div>
       </div>
-      <p className="stage-sidenote">REAL POSTS <span /> PERSONAL PLANS</p>
     </div>
   );
 }

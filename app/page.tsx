@@ -10,9 +10,8 @@ async function ProjectJourney({ searchParams }: Pick<PageProps<"/">, "searchPara
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <Suspense fallback={<main className="intent-landing">
-      <div className="wrap intent-hero">
-        <p className="eyebrow hero-kicker">The social discovery studio</p>
-        <h1>What are you <em>curious about?</em></h1>
+      <div className="wrap page-section">
+        <h1 className="page-heading">Discover</h1>
         <p role="status" className="muted">Loading discovery…</p>
       </div>
     </main>}>

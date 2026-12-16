@@ -1,33 +1,33 @@
 "use client";
 
-import { ArrowRight, Compass, Folders, Trash } from "@phosphor-icons/react";
+import { ArrowRight, Compass, FolderSimple, Trash } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useState } from "react";
 import type { Project } from "@/lib/contracts";
 import { webUrl } from "@/components/discovery/ContentAttribution";
 import { ContentPreview } from "@/components/discovery/ContentPreview";
-import { labelsFor, themeFor } from "@/components/lib/themes";
+import { outcomeLabels } from "@/components/lib/themes";
+import { projectHref } from "@/components/lib/projectView";
 import { Overlay } from "@/components/onboarding/Overlay";
 import { useOutthere } from "@/components/providers/OutthereProvider";
 
 function ProjectCard({ project, remove }: { project: Project; remove: () => void }) {
   const images = project.discovery.content.filter((post) => webUrl(post.thumbnailUrl) || post.frames.some(({ url }) => webUrl(url))).slice(0, 3);
-  const items = project.outcome?.sections.reduce((sum, section) => sum + section.items.filter((item) => item.supportingContentIds.length > 0).length, 0) ?? 0;
-  const href = `/?project=${encodeURIComponent(project.id)}`;
+  const href = projectHref(project.id);
   return (
-    <article className="panel project-card stack" data-theme={themeFor(project.intent.domain)}>
+    <article className="panel project-card stack">
       <div className="row spread">
-        <span className="eyebrow accent-text">{labelsFor(project.intent.domain).label}</span>
+        <span className="eyebrow">{outcomeLabels[project.intent.outcomeType]}</span>
         <button className="icon-button" type="button" aria-label={`Delete ${project.title}`} onClick={remove}><Trash size={17} /></button>
       </div>
       {images.length ? <div className="project-collage">
         {images.map((post) => <div className="source-thumbnail" key={post.id}><ContentPreview content={post} sizes="220px" /></div>)}
-      </div> : <div className="collage-empty"><Folders size={34} weight="duotone" className="accent-text" /></div>}
+      </div> : <div className="collage-empty"><FolderSimple size={34} className="accent-text" /></div>}
       <h2 className="section-heading">{project.title}</h2>
-      <p className="muted">{items} {items === 1 ? "item" : "items"} · {project.savedContentIds.length} saved</p>
+      <p className="muted"><time dateTime={project.updatedAt}>{new Date(project.updatedAt).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" })}</time> · {project.savedContentIds.length} saved</p>
       <div className="row">
-        <Link href={href} className="pill primary">Resume discovery <ArrowRight size={16} /></Link>
-        <Link href={`${href}&view=outcome`} className="pill">Open outcome</Link>
+        <Link href={href} className="pill primary">Resume project <ArrowRight size={16} /></Link>
+        <Link href={`/?project=${encodeURIComponent(project.id)}&view=outcome`} className="pill">Open outcome</Link>
       </div>
     </article>
   );
@@ -41,14 +41,13 @@ export default function ProjectsPage() {
   return (
     <main className="wrap page-section stack">
       <header>
-        <p className="eyebrow accent-text">Your studio / 01</p>
-        <h1 className="page-heading">My projects</h1>
+        <h1 className="page-heading">Projects</h1>
         <p className="muted">Pick up an exploration where you left off, or open the ideas you kept.</p>
       </header>
       {!hydrated ? <p role="status" className="muted">Loading your projects…</p> : ordered.length > 0
         ? <div className="project-grid">{ordered.map((project) => <ProjectCard key={project.id} project={project} remove={() => setDeleteId(project.id)} />)}</div>
         : <section className="panel empty-state stack">
-          <Folders size={38} className="accent-text" />
+          <FolderSimple size={38} className="accent-text" />
           <h2 className="section-heading">No projects, yet.</h2>
           <p className="muted">Start with something you&apos;re curious about. You can come back to it here anytime.</p>
           <Link className="pill primary" href="/"><Compass size={18} /> Start discovering</Link>

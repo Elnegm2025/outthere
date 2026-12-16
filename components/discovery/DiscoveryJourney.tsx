@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CaretDown, CircleNotch, Compass, Plus, SlidersHorizontal } from "@phosphor-icons/react";
+import { CaretLeft, CircleNotch, Compass, Plus, SlidersHorizontal } from "@phosphor-icons/react";
 import { MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,21 +13,22 @@ import { IntentEntry } from "@/components/intent/IntentEntry";
 import { postDiscover, postIntent, postRealityCheck } from "@/components/lib/api";
 import { applyPreferenceDefaults, emptyDiscovery, hasRequiredPreferences, orderContent, rankProject, retainDiscovery, shouldSkipPreferences, updatePreference } from "@/components/lib/journey";
 import { refreshProjectOutcome } from "@/components/lib/outcomeEvidence";
-import { labelsFor, outcomeLabels, themeFor } from "@/components/lib/themes";
+import { labelsFor, outcomeLabels } from "@/components/lib/themes";
 import { useReducedMotion } from "@/components/lib/useReducedMotion";
-import { OnboardingModal } from "@/components/onboarding/OnboardingModal";
+import { rememberProjectView } from "@/components/lib/projectView";
+import { Overlay } from "@/components/onboarding/Overlay";
 import { OutcomeBoard } from "@/components/outcome/OutcomeBoard";
 import { useOutthere } from "@/components/providers/OutthereProvider";
 import { DiscoveryProgress } from "./DiscoveryProgress";
 import { RealityCheckDrawer } from "./RealityCheckDrawer";
 import type { RealityState } from "./RealityCheckDrawer";
-import { VerticalDiscoveryViewer } from "./VerticalDiscoveryViewer";
+import { IdeasViewer } from "./IdeasViewer";
 
 type Stage = "entry" | "preferences" | "finding" | "results";
 
 export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: string | null; startOnOutcome: boolean }) {
   const {
-    hydrated, profile, projects, completeOnboarding, createOrUpdateProject, changeProject,
+    hydrated, profile, projects, createOrUpdateProject, changeProject,
     setActiveProjectId, reactToContent, updateOutcome,
   } = useOutthere();
   const [projectId, setProjectId] = useState(resumeId);
@@ -45,7 +46,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   const [plan, setPlan] = useState<DiscoveryPlan | null>(null);
   const [discoveryStages, setDiscoveryStages] = useState<DiscoveryStage[]>();
   const [liveAvailability, setLiveAvailability] = useState<DiscoveryResult["liveAvailability"]>();
-  const [expandedTitle, setExpandedTitle] = useState(false);
+  const [refining, setRefining] = useState(false);
   const reduceMotion = useReducedMotion();
   const [freshIds, setFreshIds] = useState<string[] | null>(null);
   const [apiRanking, setApiRanking] = useState<RankedContent[] | null>(null);
@@ -54,6 +55,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
   const [reality, setReality] = useState<{ id: string; state: RealityState } | null>(null);
   const pending = useRef<AbortController | null>(null);
   const pendingReality = useRef<AbortController | null>(null);
+  const viewScroll = useRef({ discovery: 0, outcome: 0 });
   const project = projects.find((item) => item.id === projectId);
   const rankedFeed = useMemo(() => {
     if (!project) return [];
@@ -61,10 +63,23 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     const content = freshIds === null ? project.discovery.content : project.discovery.content.filter(({ id }) => freshIds.includes(id));
     return orderContent(content, ranking);
   }, [apiRanking, freshIds, project]);
-  const immersive = stage === "results" && tab === "discovery" && !!rankedFeed.length && !error;
   const newDiscovery = resumeId
-    ? <Link href="/" className="pill"><ArrowLeft size={17} /> New discovery</Link>
-    : <button type="button" className="pill" onClick={reset}><ArrowLeft size={17} /> New discovery</button>;
+    ? <Link href="/" className="back-link"><CaretLeft size={22} /> Discover</Link>
+    : <button type="button" className="back-link" onClick={reset}><CaretLeft size={22} /> Discover</button>;
+
+  function setView(view: typeof tab) {
+    if (view === tab) return;
+    const screen = document.getElementById("screen-scroll");
+    const full = screen?.closest('[data-layout="full"]') && window.matchMedia("(min-width: 1024px)").matches;
+    if (screen && !full) {
+      viewScroll.current[tab] = screen.scrollTop;
+      requestAnimationFrame(() => { screen.scrollTop = viewScroll.current[view]; });
+    }
+    setTab(view);
+    if (projectId) {
+      rememberProjectView(projectId, view);
+    }
+  }
 
   useEffect(() => {
     setActiveProjectId(projectId);
@@ -75,7 +90,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
 
   useEffect(() => {
     document.getElementById("screen-scroll")?.scrollTo({ top: 0, behavior: "instant" });
-  }, [stage, tab]);
+  }, [stage]);
 
   async function interpret(existing?: Project) {
     const rawIntent = existing?.intent.rawIntent ?? raw.trim();
@@ -128,6 +143,8 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     }
     setError(undefined);
     setTab("discovery");
+    rememberProjectView(current.id, "discovery");
+    setRefining(false);
     setFreshIds(null);
     setApiRanking(null);
     setStage("finding");
@@ -255,6 +272,7 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
 
   function editPreferences(current: Project) {
     setError(undefined);
+    setRefining(true);
     if (schema) {
       setOverrides(current.preferences);
       setDraftIntent(current.intent);
@@ -276,19 +294,26 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
     setPlan(null);
     setDiscoveryStages(undefined);
     setLiveAvailability(undefined);
-    setExpandedTitle(false);
+    setRefining(false);
     setFreshIds(null);
     setApiRanking(null);
     setRefreshStatus(undefined);
     setFeedback(null);
-    setRaw("");
   }
+
+  const preferenceForm = stage === "preferences" && schema && draftIntent && <AdaptivePreferences intent={draftIntent} schema={schema}
+    preferences={preferences} answers={overrides} busy={busy} error={error}
+    onPreference={(id, value: PreferenceValue | undefined) => setOverrides((previous) => updatePreference(previous, id, value))}
+    onAnswer={(id, value) => setOverrides((previous) => updatePreference(previous, id, value))}
+    onStart={(skipOptional) => void startDiscovery(skipOptional)} />;
+  const showResults = stage === "results" || (stage === "preferences" && refining);
+  function closeRefine() { setRefining(false); setStage("results"); }
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="journey-root" data-theme={themeFor(draftIntent?.domain ?? project?.intent.domain ?? "")}>
+      <div className="journey-root">
       {stage === "entry" ? <IntentEntry value={raw} onChange={setRaw} onSubmit={() => void interpret()} busy={busy} error={error} />
-        : <motion.main className="wrap journey-main stack" data-stage={stage} data-immersive={immersive}
+        : <motion.main className="wrap journey-main stack" data-stage={stage}
           initial={reduceMotion ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }}
           transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 28 }}>
           {!hydrated && <p className="row muted" role="status"><CircleNotch className="spinner" size={20} /> Loading your project…</p>}
@@ -298,42 +323,39 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
             <Link href="/projects" className="pill">Back to my projects</Link>
           </section>}
           {project && <>
-            <div className="row spread project-context" hidden={immersive}>
-              <span className="eyebrow accent-text">{labelsFor(project.intent.domain).label} / Your project</span>
-              {!busy && stage !== "finding" && newDiscovery}
+            <div className="project-header stack">
+              {!busy && (refining && stage === "preferences"
+                ? <button type="button" className="back-link" onClick={() => { setRefining(false); setStage("results"); }}><CaretLeft size={22} /> Back</button>
+                : newDiscovery)}
+              <h1 id="project-title" className="project-heading">{project.title}</h1>
             </div>
-            <div className="project-title-row" data-reel-title={immersive}>
-              <h1 id="project-title" className="project-heading" data-expanded={expandedTitle}>{project.title}</h1>
-              <button className="icon-button project-title-toggle" type="button" aria-controls="project-title" aria-expanded={expandedTitle}
-                aria-label={expandedTitle ? "Collapse project title" : "Expand project title"} onClick={() => setExpandedTitle(!expandedTitle)}>
-                <CaretDown size={16} aria-hidden="true" />
-              </button>
-            </div>
-            {stage === "preferences" && schema && draftIntent && <AdaptivePreferences intent={draftIntent} schema={schema}
-              preferences={preferences} answers={overrides} busy={busy} error={error}
-              onPreference={(id, value: PreferenceValue | undefined) => setOverrides((previous) => updatePreference(previous, id, value))}
-              onAnswer={(id, value) => setOverrides((previous) => updatePreference(previous, id, value))}
-              onStart={(skipOptional) => void startDiscovery(skipOptional)} />}
+            {refining && preferenceForm ? <Overlay drawer headingId="refine-heading" close={closeRefine}>
+              <div className="row spread"><h2 id="refine-heading" className="section-heading">Refine</h2>
+                <button type="button" className="pill" onClick={closeRefine}>Close</button></div>
+              {preferenceForm}
+            </Overlay> : preferenceForm}
             {stage === "finding" && plan && <>
-              <div className="reel-skeleton" aria-hidden="true"><i /><i /><i /></div>
               <DiscoveryProgress plan={plan} pending />
             </>}
-            {stage === "results" && <>
-              <div className="result-tabs row spread" hidden={immersive}>
+            {showResults && <>
+              <div className="result-tabs row spread">
                 <div className="row" role="group" aria-label="Project views">
-                  <button type="button" aria-pressed={tab === "discovery"} onClick={() => setTab("discovery")}>Discovery</button>
-                  <button type="button" aria-pressed={tab === "outcome"} onClick={() => setTab("outcome")}>Outcome</button>
+                  <button type="button" aria-pressed={tab === "discovery"} onClick={() => setView("discovery")}>Ideas</button>
+                  <button type="button" aria-pressed={tab === "outcome"} onClick={() => setView("outcome")}>
+                    {project.intent.outcomeType === "itinerary" ? "Itinerary" : project.intent.outcomeType.includes("board") ? "Board" : "Plan"}
+                  </button>
                 </div>
-                <button type="button" className="pill" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={17} /> {busy ? "Loading preferences…" : "Edit preferences"}</button>
+                <button type="button" className="pill" aria-label="Edit preferences" disabled={busy} onClick={() => editPreferences(project)}><SlidersHorizontal size={22} /> {busy ? "Loading…" : "Refine"}</button>
               </div>
-              <div className="reel-slot" hidden={tab !== "discovery"}>
-                <VerticalDiscoveryViewer key={feedVersion} content={rankedFeed}
+              <div className="project-workspace" data-view={tab}>
+              <div className="ideas-pane">
+                <IdeasViewer key={feedVersion} content={rankedFeed}
                   analysis={project.discovery.analyses} savedIds={project.savedContentIds} error={error}
                   feedback={feedback} onReaction={react} retry={() => void discover(project, project.intent, project.preferences, true)} edit={() => editPreferences(project)}
-                  plan={plan} stages={discoveryStages} enabled={tab === "discovery"} notice={liveAvailability?.message}
-                  paused={!!reality} projectActions={newDiscovery} openOutcome={() => setTab("outcome")} />
+                  plan={plan} stages={discoveryStages} notice={liveAvailability?.message} enabled={tab === "discovery"}
+                  paused={!!reality || refining} clusters={project.discovery.clusters} openOutcome={() => setView("outcome")} />
               </div>
-              {tab === "outcome" && <>
+              <div className="artifact-pane stack">
                 {error && <p className="panel" role="alert">{error}</p>}
                 {refreshStatus && <p className="muted" role={refreshStatus.error ? "alert" : "status"}>{refreshStatus.text}</p>}
                 {project.outcome ? <OutcomeBoard outcome={project.outcome} content={project.discovery.content}
@@ -348,11 +370,11 @@ export function DiscoveryJourney({ resumeId, startOnOutcome }: { resumeId: strin
                       sections: [{ id: crypto.randomUUID(), title: labelsFor(project.intent.domain).collection, items: [], supportingContentIds: [] }],
                     })}><Plus size={17} /> Start a blank board</button>
                   </section>}
-              </>}
+              </div>
+              </div>
             </>}
           </>}
         </motion.main>}
-      {hydrated && !profile.onboardingCompleted && <OnboardingModal profile={profile} done={completeOnboarding} skip={() => completeOnboarding()} />}
       {reality && <RealityCheckDrawer state={reality.state} retry={() => void openReality(reality.id)}
         close={() => { pendingReality.current?.abort(); setReality(null); }} />}
       </div>

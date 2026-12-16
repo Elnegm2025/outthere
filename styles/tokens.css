@@ -1,24 +1,33 @@
 :root {
-  color-scheme: dark;
-  --ink: #100e10;
-  --surface: #1c1719;
-  --elevated: #2a2225;
-  --paper: #fff2e3;
-  --muted: #bdb0a8;
-  --line: #fff2e32b;
-  --brand-coral: #ff8c74;
-  --status-done: #b5d1bd;
-  --status-failed: #ffad9d;
-  --theme-accent: var(--brand-coral);
-  --theme-secondary: #ffd0b6;
-  --theme-glow: #a84335;
+  color-scheme: light;
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  --ink: #fff;
+  --surface: #fff;
+  --elevated: #f2f2f7;
+  --paper: #111113;
+  --muted: #606066;
+  --line: #d9d9de;
+  --theme-accent: #005ac8;
+  --theme-secondary: var(--theme-accent);
+  --on-accent: #fff;
+  --status-done: #197047;
+  --status-failed: #b52e39;
+  --glass: #ffffffe0;
 }
 
-[data-theme="default"] { --theme-accent: var(--brand-coral); --theme-secondary: #ffd0b6; --theme-glow: #a84335; }
-[data-theme="travel"] { --theme-accent: #ffad82; --theme-secondary: #ffe0ae; --theme-glow: #9c4c2e; }
-[data-theme="interior"] { --theme-accent: #dec09c; --theme-secondary: #f2daba; --theme-glow: #826042; }
-[data-theme="lifestyle"] { --theme-accent: #ff9b9d; --theme-secondary: #ffd6c6; --theme-glow: #9f3c49; }
-[data-theme="cooking"] { --theme-accent: #f5bc6f; --theme-secondary: #ffdea8; --theme-glow: #855120; }
-[data-theme="fashion"] { --theme-accent: #f3a5bf; --theme-secondary: #ffdbce; --theme-glow: #874152; }
-[data-theme="learning"] { --theme-accent: #a8c7ee; --theme-secondary: #dbe8fb; --theme-glow: #3d5681; }
-[data-theme="business"] { --theme-accent: #c0cce2; --theme-secondary: #e2d2c0; --theme-glow: #4d5970; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #000;
+    --surface: #1c1c1e;
+    --elevated: #111113;
+    --paper: #f5f5f7;
+    --muted: #b0b0ba;
+    --line: #38383a;
+    --theme-accent: #69afff;
+    --on-accent: #101114;
+    --status-done: #8fdabc;
+    --status-failed: #ff8178;
+    --glass: #1c1c1eeb;
+  }
+}

@@ -53,7 +53,6 @@ export default function ProfilePage() {
   return (
     <main className="wrap page-section stack">
       <header>
-        <p className="eyebrow accent-text">Your studio / 03</p>
         <h1 className="page-heading">Profile</h1>
         <p className="muted">Keep your taste and preferences up to date. They stay on this device.</p>
       </header>

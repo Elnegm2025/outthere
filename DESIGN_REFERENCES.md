@@ -1,8 +1,17 @@
 # OUTTHERE / Design references
 
-OUTTHERE uses its own branding, typography, colors, original grain texture, and genuine social evidence. The desktop stage presents the same app as mobile in a device frame; it is not an iOS runtime.
+OUTTHERE uses system typography, device appearance, Phosphor symbols, and genuine social evidence. Desktop starts in a simulated iPhone frame; the **Full layout** option keeps Ideas and the artifact side by side. Neither mode is an iOS runtime.
 
-## Device presentation and discovery reel
+## Native-style workflow
+
+| iOS reference | Pattern adapted in OUTTHERE |
+| --- | --- |
+| [Airbnb Explore](https://mobbin.com/screens/a2b6fd8b-c770-4bf0-b40c-64e075d6c9df), [Places](https://mobbin.com/screens/d2213fde-5b92-4423-8a9b-daec5d3ebdcd) | One editable goal field, with photographic examples and captions outside the images. |
+| [Apple Music](https://mobbin.com/screens/8c345080-d9bd-4ad5-a6c7-8e5b32445b20), [AllTrails Saved](https://mobbin.com/screens/3e8eac51-66a9-4c5d-b558-c6e011f702b7) | Labeled navigation capsule, selected symbols, and simple collection covers. |
+| [Mindtrip preferences](https://mobbin.com/screens/de028535-e901-415e-a399-39e27d14e3d9), [Mindtrip itinerary](https://mobbin.com/screens/ecb453c0-c80f-49c1-85d1-f21186467c43) | Goal-specific questions, then a day-by-day artifact with an explicit edit mode. |
+| [Kitchen Stories creator detail](https://mobbin.com/screens/e26fb589-547c-425d-ad32-b13c079bd16f), [Apple Maps place](https://mobbin.com/screens/2cfbf46e-678c-4bdc-9aff-42f64e3f5d70) | Source details below the preview and a comparison sheet that leaves the post in context. |
+
+## Earlier exploration (not the current layout)
 
 | Mobbin references | Takeaway for OUTTHERE |
 | --- | --- |
